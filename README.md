@@ -174,3 +174,10 @@ Die Vorgaben nennen **LF11 Block 3–6 mit jeweils ca. 10 Stunden**, zusätzlich
 | T-08 | Prüfung abschließen und erneut öffnen | Ergebnisse und Zeitstempel bleiben nachvollziehbar |
 | T-09 | Bestehende Vorlage ändern | Abgeschlossene Altprüfung bleibt unverändert |
 | T-10 | Ungültige bzw. manipulierte Eingaben senden | Anwendung lehnt Eingabe sicher ab |
+
+
+## 12. Prototyp installieren
+
+Anforderungen:
+-min node 23>
+-app.py starten
