@@ -180,4 +180,6 @@ Die Vorgaben nennen **LF11 Block 3–6 mit jeweils ca. 10 Stunden**, zusätzlich
 
 Anforderungen:
 -min node 23>
+-npm install
 -app.py starten
+
