@@ -25,6 +25,7 @@ import {
   needsAction,
 } from "@/lib/domain";
 import { usePortal } from "@/lib/store";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, Modal, buttonClass, cn } from "@/components/ui";
 
 const NAV = [
@@ -130,7 +131,8 @@ export function Shell({
           );
         })}
       </nav>
-      <div className="space-y-1 border-t border-line p-3">
+      <div className="space-y-2 border-t border-line p-3">
+        <ThemeToggle />
         {role.systemRole === "admin" ? (
           <button
             type="button"

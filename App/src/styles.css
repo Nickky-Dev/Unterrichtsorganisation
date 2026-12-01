@@ -16,6 +16,31 @@
   --radius-lg: 1rem;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #111714;
+  --color-ink: #e9eee9;
+  --color-muted: #b2beb8;
+  --color-line: #344139;
+  --color-sheet-surface: #1b231f;
+}
+
+@layer utilities {
+  :root[data-theme="dark"] .bg-sheet {
+    background-color: var(--color-sheet-surface);
+  }
+
+  :root[data-theme="dark"] .bg-pine-soft .text-ink,
+  :root[data-theme="dark"] [class*="bg-pine-soft"] .text-ink {
+    color: #1a2330;
+  }
+
+  :root[data-theme="dark"] .bg-pine-soft .text-muted,
+  :root[data-theme="dark"] [class*="bg-pine-soft"] .text-muted {
+    color: #3f4844;
+  }
+}
+
 @layer base {
   html {
     color: var(--color-ink);

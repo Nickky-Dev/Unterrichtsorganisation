@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { abteilungOf, fullName, homeFor } from "@/lib/domain";
 import { usePortal, usePortalReady, useSession } from "@/lib/store";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, TextInput } from "@/components/ui";
 
 export const Route = createFileRoute("/")({
@@ -77,6 +78,9 @@ function LoginPage() {
         </section>
         <section className="flex items-center px-5 py-8 md:px-12">
           <div className="mx-auto w-full max-w-md">
+            <div className="mb-5 flex justify-end">
+              <ThemeToggle compact />
+            </div>
             <h2 className="font-display text-3xl font-semibold text-ink">Anmelden</h2>
             <p className="mt-2 text-sm text-muted">
               Zugänge liegen in der Datenbank. Nach der Anmeldung als Administration trägst du den Namen deiner Datenbank ein und legst echte Benutzer an.
