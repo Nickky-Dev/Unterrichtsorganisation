@@ -232,10 +232,32 @@ async function action(data: {
 
 export function usePortalReady(): boolean {
   const ready = usePortal((s) => s.ready);
+  const sessionUserId = usePortal((s) => s.sessionUserId);
   useEffect(() => {
-    if (usePortal.getState().ready) return;
-    void usePortal.getState().refresh();
-  }, []);
+    if (!ready) {
+      void usePortal.getState().refresh();
+      return;
+    }
+    if (!sessionUserId) return;
+
+    let refreshing = false;
+    const refreshIfVisible = async () => {
+      if (document.visibilityState !== "visible" || refreshing) return;
+      refreshing = true;
+      try {
+        await usePortal.getState().refresh();
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    const interval = window.setInterval(() => void refreshIfVisible(), 10_000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [ready, sessionUserId]);
   return ready;
 }
 
