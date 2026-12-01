@@ -7,6 +7,7 @@
 #   - Node.js + npm im PATH
 #   - Im Projektordner ausführen (dort wo package.json liegt)
 #   - Optional: .env mit DATABASE_URL oder DB_HOST/DB_USER/…
+#   - Für gemeinsame Daten auf mehreren Geräten muss überall dieselbe DATABASE_URL gesetzt sein.
 #
 # Installation der Python-Abhängigkeiten (einmalig):
 #   pip install python-dotenv psycopg2-binary
@@ -228,8 +229,11 @@ class LoadingWindow:
                     parts = safe.split("@")
                     safe = parts[0].split(":")[0] + ":***@" + parts[1]
                 self.log_line(f"DATABASE_URL: {safe}")
+                self.log_line("Datenbank-Modus: gemeinsame PostgreSQL-Datenbank")
             else:
-                self.log_line("Keine DATABASE_URL gefunden (pglite / lokal wird verwendet)")
+                self.log_line("⚠ Keine DATABASE_URL gefunden: Diese Instanz nutzt eine eigene lokale Datenbank.")
+                self.log_line("⚠ Änderungen werden nicht mit anderen Rechnern geteilt.")
+                self.log_line("Für gemeinsame Daten muss auf jedem Rechner dieselbe DATABASE_URL gesetzt sein.")
                 # Zeige vorhandene DB_* Variablen
                 for key in ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER"]:
                     val = os.getenv(key)
