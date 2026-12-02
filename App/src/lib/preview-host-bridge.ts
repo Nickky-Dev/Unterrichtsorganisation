@@ -1,7 +1,7 @@
 /**
  * Guest side of the grok-web ↔ sandbox preview postMessage bridge.
  *
- * Activates only when this page is framed by an allowlisted Grok embedder.
+ * Activates only when this page is framed by an allowlisted platform embedder.
  * Top-level runs (download/export, local `npm run dev`, deployed sites) noop.
  */
 
@@ -10,7 +10,7 @@ import { CONNECTOR_TOKEN_READY_EVENT } from "./app-data/types";
 import { resolveParentEmbedderOrigin } from "./preview-embedder-origin";
 
 export {
-  isGrokEmbedderOrigin,
+  isPlatformEmbedderOrigin,
   isSandboxPreviewGuestHost,
   resolveParentEmbedderOrigin,
 } from "./preview-embedder-origin";
@@ -62,7 +62,7 @@ export function isSafeBridgePath(path: string): boolean {
 }
 
 /**
- * Origin of the Grok embedder framing this page, or null when the page runs
+ * Origin of the platform embedder framing this page, or null when the page runs
  * top-level (download/export, local `npm run dev`, deployed sites) or under a
  * non-Grok parent. Client-only; null during SSR.
  */
@@ -90,7 +90,7 @@ export function installPreviewHostBridge(
   const parentOrigin = resolveCurrentEmbedderOrigin();
   if (parentOrigin === null) return () => {};
 
-  const ROOT_STATE_KEY = "__grokPreviewBridgeRoot";
+  const ROOT_STATE_KEY = "__appPreviewBridgeRoot";
   const originalPushState = window.history.pushState.bind(window.history);
   const originalReplaceState = window.history.replaceState.bind(window.history);
 

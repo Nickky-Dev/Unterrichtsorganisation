@@ -26,9 +26,6 @@ if (databaseConfigured && !authConfigured) {
   );
 }
 
-/** Dev fallback user id, used only when auth is disabled (VITE_AUTH_ENABLED=false). */
-export const DEV_USER_ID = "dev-user";
-
 /**
  * Thrown by `requireUserId` when the caller has no valid session. Carries
  * `status: 401`; the message is a stable contract — match
@@ -79,7 +76,6 @@ export async function getSessionUser(
  * - Auth disabled (`VITE_AUTH_ENABLED=false`) + `DATABASE_URL` set -> throw (fail
  *   closed): one shared dev user on a real database would let every visitor
  *   read/write everyone's rows.
- * - Auth disabled + no database -> the shared dev user id.
  */
 export async function requireUserId(bearerToken?: string): Promise<string> {
   if (!authConfigured && !gateIdentityEnabled()) {
@@ -89,7 +85,7 @@ export async function requireUserId(bearerToken?: string): Promise<string> {
           "refusing to fall back to the shared dev user against a real database.",
       );
     }
-    return DEV_USER_ID;
+    throw new Error("DATABASE_URL is required; local database fallback is disabled.");
   }
   const user = await getSessionUser(bearerToken);
   if (!user) throw new UnauthorizedError();

@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
-import { dbSource, withDbTransaction, type Sql } from "@/lib/db";
+import { withDbTransaction, type Sql } from "@/lib/db";
 import {
   type AbteilungId,
   type Antrag,
@@ -304,7 +304,7 @@ function present(state: Persisted, userId: string | null, profil: { bezeichnung:
       abteilungId: user.abteilungId,
     }));
   const dbBase: DbInfo = {
-    quelle: dbSource === "neon" ? "eigene" : "vorschau",
+    quelle: "eigene",
     bezeichnung: profil.bezeichnung,
     notiz: profil.notiz,
     tabellen: [
@@ -344,9 +344,7 @@ function present(state: Persisted, userId: string | null, profil: { bezeichnung:
 }
 
 async function loadLocked(sql: Sql, userId: string | null): Promise<{ state: Persisted; profil: { bezeichnung: string; notiz: string }; snap: Snap }> {
-  if (dbSource === "neon") {
-    await sql`select pg_advisory_xact_lock(420042)`;
-  }
+  await sql`select pg_advisory_xact_lock(420042)`;
   const { state: initialState, profil } = await readState(sql);
   let state = initialState;
   if (state.roles.length === 0) {

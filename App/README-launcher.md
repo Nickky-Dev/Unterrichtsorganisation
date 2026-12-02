@@ -4,14 +4,14 @@ Dieses Paket enthält einen einfachen Python-Launcher (`app.py`), der:
 
 1. Ein kleines Fenster öffnet (wie bei echten Desktop-Programmen)
 2. Checks und Unit-Tests ausführt und live anzeigt
-3. Die Datenbank prüft (falls `DATABASE_URL` in `.env` steht)
+3. Die gemeinsame PostgreSQL-Datenbank prüft (`DATABASE_URL` muss erreichbar sein)
 4. Den Vite Dev-Server startet
 5. Den Browser automatisch öffnet, sobald alles bereit ist
 
 ## Einrichtung
 
 1. Die Datei `app.py` in den Projektordner kopieren (neben `package.json`).
-2. Optional eine `.env` anlegen (siehe `.env.example`).
+2. Eine `.env` mit erreichbarer `DATABASE_URL` anlegen (siehe `.env.example`).
 3. Python-Abhängigkeiten installieren (einmalig):
 
    ```bash
@@ -32,5 +32,5 @@ Das Lade-Fenster erscheint, zeigt die Tests und öffnet danach die Seite unter `
 
 - Node.js und npm müssen installiert und im PATH sein.
 - Beim ersten Start kann `npm install` länger dauern.
-- Die Datenbank-Prüfung ist optional. Ohne `DATABASE_URL` läuft die App mit pglite weiter.
+- Ohne erreichbare `DATABASE_URL` startet die Website nicht; es gibt keinen lokalen Datenbank-Fallback.
 - Zum Beenden einfach das Fenster schließen – der Server wird mit beendet.

@@ -6,7 +6,7 @@
 #   - Python 3.9+
 #   - Node.js + npm im PATH
 #   - Im Projektordner ausführen (dort wo package.json liegt)
-#   - Optional: .env mit DATABASE_URL oder DB_HOST/DB_USER/…
+#   - .env mit DATABASE_URL oder DB_HOST/DB_USER/… für PostgreSQL
 #   - Für gemeinsame Daten auf mehreren Geräten muss überall dieselbe DATABASE_URL gesetzt sein.
 #
 # Installation der Python-Abhängigkeiten (einmalig):
@@ -262,23 +262,23 @@ class LoadingWindow:
             if env_path.exists():
                 self._result(".env-Datei", "pass", str(env_path))
             else:
-                self._result(".env-Datei", "warn", "fehlt; ohne DATABASE_URL wird lokal gespeichert")
+                self._result(".env-Datei", "warn", "fehlt")
 
-            # 1. Shared database configuration
+            # A shared PostgreSQL database is mandatory; local persistence is disabled.
             db_url = os.getenv("DATABASE_URL")
-            if db_url:
-                safe = db_url
-                if "@" in safe:
-                    parts = safe.split("@")
-                    safe = parts[0].split(":")[0] + ":***@" + parts[1]
-                self.log_line(f"DATABASE_URL: {safe}")
-                self._result("Datenbankmodus", "pass", "gemeinsame PostgreSQL-Datenbank")
-            else:
+            if not db_url:
                 self._result(
                     "Datenbankmodus",
-                    "warn",
-                    "lokale Datenbank; Änderungen werden nicht mit anderen Rechnern geteilt",
+                    "fail",
+                    "DATABASE_URL fehlt; lokaler Datenbankbetrieb ist deaktiviert",
                 )
+                raise RuntimeError("Ohne erreichbare PostgreSQL-Datenbank wird die Website nicht gestartet.")
+            safe = db_url
+            if "@" in safe:
+                parts = safe.split("@")
+                safe = parts[0].split(":")[0] + ":***@" + parts[1]
+            self.log_line(f"DATABASE_URL: {safe}")
+            self._result("Datenbankmodus", "pass", "gemeinsame PostgreSQL-Datenbank")
 
             # 2. Node / npm
             self.set_status("Prüfe Node.js…", 15)
@@ -299,17 +299,14 @@ class LoadingWindow:
                 self._result("Node-Abhängigkeiten", "pass", "node_modules vorhanden")
 
             # 4. Apply additive schema updates to the shared database.
-            if db_url:
-                self.set_status("Aktualisiere Datenbankschema…", 34)
-                if not self._run([NPM, "run", "db:migrate"], "Datenbankmigration", timeout=120):
-                    raise RuntimeError("Die Datenbankmigration ist fehlgeschlagen.")
+            self.set_status("Aktualisiere Datenbankschema…", 34)
+            if not self._run([NPM, "run", "db:migrate"], "Datenbankmigration", timeout=120):
+                raise RuntimeError("Die Datenbankmigration ist fehlgeschlagen; die Website wird nicht gestartet.")
 
-            # 5. Datenbank-Check (optional)
+            # 5. Verify the shared database and required application schema.
             self.set_status("Prüfe Datenbank…", 40)
-            if db_url:
-                self._check_database(db_url)
-            else:
-                self._result("PostgreSQL-Verbindung", "skip", "keine DATABASE_URL konfiguriert")
+            if not self._check_database(db_url):
+                raise RuntimeError("Die PostgreSQL-Datenbank ist nicht bereit; die Website wird nicht gestartet.")
 
             # 5. Unit-Tests
             self.set_status("Führe alle Unit-Tests aus…", 40)

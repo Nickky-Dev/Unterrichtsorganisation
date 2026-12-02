@@ -25,7 +25,7 @@ const MESSAGE_RULES: readonly MessageRule[] = [
   {
     needles: ["not_connected", "failed_precondition"],
     kind: "not_connected",
-    message: "Connect this connector in Grok to load your data.",
+    message: "Verbinde diesen Connector in TGBBZ 1, um deine Daten zu laden.",
   },
   {
     needles: ["scope_denied"],
@@ -57,14 +57,14 @@ export function classifyCallToolError(
   if (raw.includes("missing_connector_token")) {
     return {
       kind: "error",
-      message: "Open this app from Grok to load your data.",
+      message: "Öffne diese App aus TGBBZ 1, um deine Daten zu laden.",
       detail,
     };
   }
   if (isLoginRequired(result)) {
     return {
       kind: "login",
-      message: "Continue with Grok to load your data.",
+      message: "Fahre mit TGBBZ 1 fort, um deine Daten zu laden.",
       detail,
     };
   }
