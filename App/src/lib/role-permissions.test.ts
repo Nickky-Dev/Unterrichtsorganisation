@@ -113,6 +113,7 @@ describe("role permissions", () => {
     const al = makeRole("al");
     assert.equal(canView(user, al, makeAntrag()), true);
     assert.equal(canView(user, al, makeAntrag({ abteilungId: "ipt" })), false);
+    assert.equal(pathAllowed("/antraege/a-1", al), true);
     assert.equal(pathAllowed("/log", al), false);
 
     const withLogs: RolePermissions = {

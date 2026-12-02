@@ -1,8 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
-import { abteilungOf, type AntragForm, validateForm } from "@/lib/domain";
+import { abteilungOf, type Antrag, type AntragForm, validateForm } from "@/lib/domain";
 import { usePortal, useSession } from "@/lib/store";
 import { AntragFields } from "@/components/antrag-fields";
 import { Button, ConfirmDialog, PageHeader, Panel } from "@/components/ui";
@@ -14,26 +14,8 @@ export const Route = createFileRoute("/_app/entwuerfe/$id")({
 
 function EntwurfEditor() {
   const { id } = Route.useParams();
-  const navigate = useNavigate();
   const { user } = useSession();
   const antrag = usePortal((s) => s.antraege.find((item) => item.id === id));
-  const [form, setForm] = useState<AntragForm | null>(null);
-  const [error, setError] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  useEffect(() => {
-    if (!antrag) return;
-    setForm({
-      anlass: antrag.anlass,
-      titel: antrag.titel,
-      beschreibung: antrag.beschreibung,
-      klasse: antrag.klasse,
-      datum: antrag.datum,
-      raum: antrag.raum,
-      stunden: antrag.stunden,
-      partner: antrag.partner,
-    });
-  }, [antrag]);
 
   if (!antrag || !user || antrag.erstellerId !== user.id || antrag.status !== "entwurf") {
     return (
@@ -47,7 +29,12 @@ function EntwurfEditor() {
     );
   }
 
-  const shown: AntragForm = form ?? {
+  return <EntwurfForm key={id} id={id} antrag={antrag} />;
+}
+
+function EntwurfForm({ id, antrag }: { id: string; antrag: Antrag }) {
+  const navigate = useNavigate();
+  const [form, setForm] = useState<AntragForm>(() => ({
     anlass: antrag.anlass,
     titel: antrag.titel,
     beschreibung: antrag.beschreibung,
@@ -56,12 +43,14 @@ function EntwurfEditor() {
     raum: antrag.raum,
     stunden: antrag.stunden,
     partner: antrag.partner,
-  };
+  }));
+  const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const dept = abteilungOf(antrag.abteilungId);
 
   async function persist(): Promise<boolean> {
-    const res = await usePortal.getState().updateEntwurf(id, shown);
+    const res = await usePortal.getState().updateEntwurf(id, form);
     if (!res.ok) {
       setError(res.error);
       return false;
@@ -79,10 +68,10 @@ function EntwurfEditor() {
       <Panel>
         <AntragFields
           abteilungId={antrag.abteilungId}
-          value={shown}
+          value={form}
           onChange={(patch) => {
             setError("");
-            setForm((current) => ({ ...(current ?? shown), ...patch }));
+            setForm((current) => ({ ...current, ...patch }));
           }}
         />
         {error ? (

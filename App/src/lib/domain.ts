@@ -310,7 +310,7 @@ export function pathAllowed(pathname: string, role: Rolle): boolean {
   if (pathname === "/antraege" || pathname === "/antraege/") {
     return role.permissions.pages.applications;
   }
-  if (starts("/antraege/")) {
+  if (pathname.startsWith("/antraege/")) {
     const pages = role.permissions.pages;
     return pages.applications || pages.inbox || pages.own || pages.drafts || pages.logs;
   }
