@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import type { AbteilungId, AntragForm, DbInfo, LoginCard, Persisted, UserInput } from "@/lib/domain";
 import {

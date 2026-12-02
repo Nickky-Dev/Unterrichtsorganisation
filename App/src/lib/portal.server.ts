@@ -14,7 +14,6 @@ import {
   type Nachricht,
   type Persisted,
   type PortalSnap,
-  type Rolle,
   type SystemRole,
   type UserInput,
   canView,
@@ -334,7 +333,8 @@ async function loadLocked(sql: Sql, userId: string | null): Promise<{ state: Per
   if (dbSource === "neon") {
     await sql`select pg_advisory_xact_lock(420042)`;
   }
-  let { state, profil } = await readState(sql);
+  const { state: initialState, profil } = await readState(sql);
+  let state = initialState;
   if (state.roles.length === 0) {
     state = await buildSeed();
     await writeState(sql, state);

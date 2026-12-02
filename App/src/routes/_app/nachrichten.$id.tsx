@@ -3,7 +3,8 @@ import { useEffect } from "react";
 import { ChevronLeft } from "lucide-react";
 import { formatWhen } from "@/lib/format";
 import { usePortal, useSession } from "@/lib/store";
-import { buttonClass, PageHeader, Panel } from "@/components/ui";
+import { PageHeader, Panel } from "@/components/ui";
+import { buttonClass } from "@/components/ui-utils";
 
 export const Route = createFileRoute("/_app/nachrichten/$id")({
   component: NachrichtPage,

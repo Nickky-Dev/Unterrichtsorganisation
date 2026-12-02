@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { abteilungOf, type AntragForm, validateForm } from "@/lib/domain";
 import { usePortal, useSession } from "@/lib/store";
 import { AntragFields } from "@/components/antrag-fields";
-import { Button, buttonClass, ConfirmDialog, PageHeader, Panel } from "@/components/ui";
+import { Button, ConfirmDialog, PageHeader, Panel } from "@/components/ui";
+import { buttonClass } from "@/components/ui-utils";
 
 export const Route = createFileRoute("/_app/entwuerfe/$id")({
   component: EntwurfEditor,

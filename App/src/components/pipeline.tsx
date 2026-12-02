@@ -1,5 +1,5 @@
 import { PIPELINE, pipelineIndex, pipelineMode, type AntragStatus } from "@/lib/domain";
-import { cn } from "@/components/ui";
+import { cn } from "@/components/ui-utils";
 
 export function Pipeline({ status }: { status: AntragStatus }) {
   const index = pipelineIndex(status);

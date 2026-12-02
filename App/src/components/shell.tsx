@@ -26,7 +26,8 @@ import {
 } from "@/lib/domain";
 import { usePortal } from "@/lib/store";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button, Modal, buttonClass, cn } from "@/components/ui";
+import { Button, Modal } from "@/components/ui";
+import { buttonClass, cn } from "@/components/ui-utils";
 
 const NAV = [
   { to: "/posteingang", label: "Posteingang", icon: Inbox },

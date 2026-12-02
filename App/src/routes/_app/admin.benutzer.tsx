@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ABTEILUNGEN, type AbteilungId, type Benutzer, fullName } from "@/lib/domain";
 import { type UserInput, usePortal } from "@/lib/store";
-import { Button, EmptyState, Field, Modal, PageHeader, Panel, SelectInput, TextInput, cn } from "@/components/ui";
+import { Button, EmptyState, Field, Modal, PageHeader, Panel, SelectInput, TextInput } from "@/components/ui";
+import { cn } from "@/components/ui-utils";
 
 export const Route = createFileRoute("/_app/admin/benutzer")({
   component: BenutzerPage,

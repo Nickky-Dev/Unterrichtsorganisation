@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { antraegeFor, matchesQuery } from "@/lib/domain";
 import { usePortal, useSession } from "@/lib/store";
 import { AntragRows } from "@/components/antrag-rows";
-import { EmptyState, PageHeader, Panel, TextInput, cn } from "@/components/ui";
+import { EmptyState, PageHeader, Panel, TextInput } from "@/components/ui";
+import { cn } from "@/components/ui-utils";
 
 export const Route = createFileRoute("/_app/antraege/")({
   component: AntraegePage,

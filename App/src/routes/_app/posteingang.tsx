@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { formatWhen } from "@/lib/format";
 import { usePortal, useSession } from "@/lib/store";
-import { Button, EmptyState, PageHeader, Panel, cn } from "@/components/ui";
+import { Button, EmptyState, PageHeader, Panel } from "@/components/ui";
+import { cn } from "@/components/ui-utils";
 
 export const Route = createFileRoute("/_app/posteingang")({
   component: PosteingangPage,

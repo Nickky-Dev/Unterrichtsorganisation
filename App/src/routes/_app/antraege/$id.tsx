@@ -24,9 +24,8 @@ import {
   Panel,
   StatusPill,
   TextArea,
-  buttonClass,
-  cn,
 } from "@/components/ui";
+import { buttonClass, cn } from "@/components/ui-utils";
 
 export const Route = createFileRoute("/_app/antraege/$id")({
   component: AntragPage,
