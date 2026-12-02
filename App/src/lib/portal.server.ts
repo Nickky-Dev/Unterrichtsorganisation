@@ -14,11 +14,14 @@ import {
   type Nachricht,
   type Persisted,
   type PortalSnap,
+  type RolePermissions,
   type SystemRole,
   type UserInput,
   canView,
+  defaultRolePermissions,
   freshState,
   homeFor,
+  parseRolePermissions,
 } from "@/lib/domain";
 import * as engine from "@/lib/engine";
 
@@ -120,7 +123,13 @@ const empty = (): Persisted => ({
   sessionUserId: null,
 });
 
-type RolleRow = { id: string; bezeichnung: string; beschreibung: string; system_role: SystemRole | null };
+type RolleRow = {
+  id: string;
+  bezeichnung: string;
+  beschreibung: string;
+  system_role: SystemRole | null;
+  permissions: unknown;
+};
 type UserRow = {
   id: string;
   benutzername: string;
@@ -173,7 +182,7 @@ type NoteRow = {
 };
 
 async function readState(sql: Sql): Promise<{ state: Persisted; profil: { bezeichnung: string; notiz: string } }> {
-  const roles = await sql<RolleRow>`select id, bezeichnung, beschreibung, system_role from rollen order by bezeichnung`;
+  const roles = await sql<RolleRow>`select id, bezeichnung, beschreibung, system_role, permissions from rollen order by bezeichnung`;
   const users = await sql<UserRow>`select id, benutzername, passwort_hash, demo_passwort, vorname, nachname, email, rolle_id, abteilung_id from benutzer`;
   const antraege = await sql<AntragRow>`select * from antraege`;
   const logs = await sql<LogRow>`select * from log_eintraege order by zeitpunkt desc`;
@@ -186,6 +195,7 @@ async function readState(sql: Sql): Promise<{ state: Persisted; profil: { bezeic
       bezeichnung: row.bezeichnung,
       beschreibung: row.beschreibung,
       systemRole: row.system_role,
+      permissions: parseRolePermissions(row.permissions) ?? defaultRolePermissions(row.system_role),
     })),
     users: users.map((row) => ({
       id: row.id,
@@ -265,7 +275,7 @@ async function writeState(sql: Sql, state: Persisted): Promise<void> {
   await sql`delete from benutzer`;
   await sql`delete from rollen`;
   for (const role of state.roles) {
-    await sql`insert into rollen (id, bezeichnung, beschreibung, system_role) values (${role.id}, ${role.bezeichnung}, ${role.beschreibung}, ${role.systemRole})`;
+    await sql`insert into rollen (id, bezeichnung, beschreibung, system_role, permissions) values (${role.id}, ${role.bezeichnung}, ${role.beschreibung}, ${role.systemRole}, ${JSON.stringify(role.permissions)}::jsonb)`;
   }
   for (const user of state.users) {
     await sql`insert into benutzer (id, benutzername, passwort_hash, demo_passwort, vorname, nachname, email, rolle_id, abteilung_id) values (${user.id}, ${user.benutzername}, ${user.passwort}, ${user.demoPasswort ?? null}, ${user.vorname}, ${user.nachname}, ${user.email}, ${user.rolleId}, ${user.abteilungId})`;
@@ -319,10 +329,14 @@ function present(state: Persisted, userId: string | null, profil: { bezeichnung:
     users: admin ? state.users.map(strip) : [strip(user)],
     roles: state.roles,
     antraege: state.antraege.filter(
-      (antrag) => canView(user, role, antrag) || (antrag.erstellerId === user.id && antrag.status === "entwurf"),
+      (antrag) =>
+        (antrag.status !== "entwurf" || role.permissions.pages.drafts) &&
+        canView(user, role, antrag),
     ),
-    nachrichten: state.nachrichten.filter((item) => item.empfaengerId === user.id),
-    logs: role.systemRole === "ssl" || role.systemRole === "sl" ? state.logs : [],
+    nachrichten: role.permissions.pages.inbox
+      ? state.nachrichten.filter((item) => item.empfaengerId === user.id)
+      : [],
+    logs: role.permissions.pages.logs ? state.logs : [],
     seq: state.seq,
     sessionUserId: user.id,
   };
@@ -360,12 +374,13 @@ export async function login(benutzername: string, passwort: string): Promise<Log
       return fail("Benutzername oder Passwort ist falsch.");
     }
     const role = loaded.state.roles.find((item) => item.id === user.rolleId);
+    if (!role) return fail("Dem Benutzer ist keine gültige Rolle zugeordnet.");
     const next = engine.recordLogin({ ...loaded.state, sessionUserId: user.id }, user);
     await writeState(sql, next);
     writeSession(user.id);
     return {
       ok: true as const,
-      to: homeFor(role?.systemRole ?? null),
+      to: homeFor(role),
       snap: present(next, user.id, loaded.profil),
     };
   });
@@ -419,7 +434,10 @@ export function deleteUser(id: string) {
   return mutate((state) => engine.deleteUser(state, id));
 }
 
-export function saveRole(input: { bezeichnung: string; beschreibung: string }, id?: string) {
+export function saveRole(
+  input: { bezeichnung: string; beschreibung: string; permissions: RolePermissions },
+  id?: string,
+) {
   return mutate((state) => engine.saveRole(state, input, id));
 }
 

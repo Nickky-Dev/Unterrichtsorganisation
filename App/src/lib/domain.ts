@@ -2,7 +2,13 @@ export type AbteilungId = "emt" | "ipt" | "bbwq";
 
 export type SystemRole = "admin" | "lehrer" | "al" | "ssl" | "sl" | "sekretariat";
 
-export type AppPath = "/posteingang" | "/antraege" | "/admin/benutzer";
+export type AppPath =
+  | "/posteingang"
+  | "/antraege"
+  | "/admin/benutzer"
+  | "/eigene"
+  | "/entwuerfe"
+  | "/log";
 
 export type AntragStatus =
   | "entwurf"
@@ -29,6 +35,7 @@ export interface Rolle {
   bezeichnung: string;
   beschreibung: string;
   systemRole: SystemRole | null;
+  permissions: RolePermissions;
 }
 
 export interface Benutzer {
@@ -278,20 +285,39 @@ export function pipelineMode(status: AntragStatus): "run" | "done" | "stopped" {
   return "run";
 }
 
-export function homeFor(sys: SystemRole | null): AppPath {
-  if (sys === "admin") return "/admin/benutzer";
-  if (sys === "al" || sys === "ssl" || sys === "sl" || sys === "sekretariat") return "/antraege";
-  return "/posteingang";
+export function homeFor(role: Rolle): AppPath {
+  if (role.systemRole === "admin") return "/admin/benutzer";
+  if (
+    role.permissions.pages.applications &&
+    ["department", "all", "completed"].includes(role.permissions.viewScope)
+  ) {
+    return "/antraege";
+  }
+  if (role.permissions.pages.inbox) return "/posteingang";
+  if (role.permissions.pages.applications) return "/antraege";
+  if (role.permissions.pages.own) return "/eigene";
+  if (role.permissions.pages.drafts) return "/entwuerfe";
+  return "/log";
 }
 
-export function pathAllowed(pathname: string, sys: SystemRole | null): boolean {
+export function pathAllowed(pathname: string, role: Rolle): boolean {
   const starts = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
-  if (sys === "admin") return starts("/admin/benutzer") || starts("/admin/rollen") || starts("/admin/datenbank");
+  if (role.systemRole === "admin") {
+    return starts("/admin/benutzer") || starts("/admin/rollen") || starts("/admin/datenbank");
+  }
   if (starts("/admin")) return false;
-  if (starts("/log")) return sys === "ssl" || sys === "sl";
-  if (starts("/eigene")) return sys === "al" || sys === "ssl" || sys === "sl";
-  if (starts("/entwuerfe")) return sys === "lehrer" || sys === "al" || sys === "ssl" || sys === "sl";
-  if (starts("/antraege") || starts("/posteingang") || starts("/nachrichten")) return true;
+  if (starts("/posteingang")) return role.permissions.pages.inbox;
+  if (pathname === "/antraege" || pathname === "/antraege/") {
+    return role.permissions.pages.applications;
+  }
+  if (starts("/antraege/")) {
+    const pages = role.permissions.pages;
+    return pages.applications || pages.inbox || pages.own || pages.drafts || pages.logs;
+  }
+  if (starts("/entwuerfe")) return role.permissions.pages.drafts;
+  if (starts("/eigene")) return role.permissions.pages.own;
+  if (starts("/log")) return role.permissions.pages.logs;
+  if (starts("/nachrichten")) return role.permissions.pages.inbox;
   return false;
 }
 
@@ -311,6 +337,23 @@ export interface Capabilities {
   kenntnis: boolean;
 }
 
+export type RoleViewScope = "none" | "own" | "department" | "all" | "completed";
+
+export interface RolePages {
+  inbox: boolean;
+  applications: boolean;
+  drafts: boolean;
+  own: boolean;
+  logs: boolean;
+}
+
+export interface RolePermissions {
+  createAntrag: boolean;
+  viewScope: RoleViewScope;
+  pages: RolePages;
+  actions: Capabilities;
+}
+
 const none: Capabilities = {
   editDraft: false,
   withdraw: false,
@@ -327,57 +370,162 @@ const none: Capabilities = {
   kenntnis: false,
 };
 
+export function defaultRolePermissions(systemRole: SystemRole | null): RolePermissions {
+  const actions: Capabilities = {
+    ...none,
+    editDraft: true,
+    withdraw: true,
+    ...(systemRole === "al"
+      ? { saveK: true, signAl: true, reroute: true, rollbackAl: true, kenntnis: true }
+      : {}),
+    ...(systemRole === "ssl" ? { signSsl: true, rollbackSsl: true } : {}),
+    ...(systemRole === "sl" ? { approve: true, reject: true, rollbackSl: true } : {}),
+    ...(systemRole === "sekretariat" ? { signSek: true } : {}),
+  };
+  const isNonAdmin = systemRole !== "admin";
+  return {
+    createAntrag: systemRole === "lehrer" || systemRole === "al" || systemRole === "ssl" || systemRole === "sl",
+    viewScope:
+      systemRole === "admin" || systemRole === "ssl" || systemRole === "sl"
+        ? "all"
+        : systemRole === "al"
+          ? "department"
+          : systemRole === "sekretariat"
+            ? "completed"
+            : "own",
+    pages: {
+      inbox: isNonAdmin,
+      applications: isNonAdmin,
+      drafts: systemRole === "lehrer" || systemRole === "al" || systemRole === "ssl" || systemRole === "sl",
+      own: systemRole === "al" || systemRole === "ssl" || systemRole === "sl",
+      logs: systemRole === "ssl" || systemRole === "sl",
+    },
+    actions,
+  };
+}
+
+export function parseRolePermissions(value: unknown): RolePermissions | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const pages = input.pages;
+  const actions = input.actions;
+  const viewScopes: RoleViewScope[] = ["none", "own", "department", "all", "completed"];
+  const pageKeys = ["inbox", "applications", "drafts", "own", "logs"] as const;
+  const actionKeys = [
+    "editDraft", "withdraw", "saveK", "signAl", "reroute", "signSsl", "approve",
+    "reject", "rollbackSl", "rollbackSsl", "rollbackAl", "signSek", "kenntnis",
+  ] as const;
+  function isBooleanRecord<const Keys extends readonly string[]>(
+    candidate: unknown,
+    keys: Keys,
+  ): candidate is Record<Keys[number], boolean> {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
+    const record = candidate as Record<string, unknown>;
+    return keys.every((key) => typeof record[key] === "boolean");
+  }
+  if (
+    typeof input.createAntrag !== "boolean" ||
+    typeof input.viewScope !== "string" ||
+    !viewScopes.includes(input.viewScope as RoleViewScope) ||
+    !isBooleanRecord(pages, pageKeys) ||
+    !isBooleanRecord(actions, actionKeys)
+  ) {
+    return null;
+  }
+  return {
+    createAntrag: input.createAntrag,
+    viewScope: input.viewScope as RoleViewScope,
+    pages: {
+      inbox: pages.inbox,
+      applications: pages.applications,
+      drafts: pages.drafts,
+      own: pages.own,
+      logs: pages.logs,
+    },
+    actions: {
+      editDraft: actions.editDraft,
+      withdraw: actions.withdraw,
+      saveK: actions.saveK,
+      signAl: actions.signAl,
+      reroute: actions.reroute,
+      signSsl: actions.signSsl,
+      approve: actions.approve,
+      reject: actions.reject,
+      rollbackSl: actions.rollbackSl,
+      rollbackSsl: actions.rollbackSsl,
+      rollbackAl: actions.rollbackAl,
+      signSek: actions.signSek,
+      kenntnis: actions.kenntnis,
+    },
+  };
+}
+
+const COMPLETED_SCOPE_STATUSES: AntragStatus[] = [
+  "genehmigt",
+  "abgelehnt",
+  "abgeschlossen",
+  "archiviert",
+  "zurueckgezogen",
+  "rueck_ssl",
+  "rueck_al",
+];
+
 export function capabilities(user: Benutzer, role: Rolle, antrag: Antrag): Capabilities {
   const owner = antrag.erstellerId === user.id;
-  const sys = role.systemRole;
-  const alHere = sys === "al" && user.abteilungId === antrag.abteilungId;
+  const inViewScope = canView(user, role, antrag);
+  const inWorkflowScope =
+    role.permissions.viewScope === "department"
+      ? user.abteilungId === antrag.abteilungId
+      : role.permissions.viewScope === "completed"
+        ? COMPLETED_SCOPE_STATUSES.includes(antrag.status)
+        : inViewScope;
+  const enabled = role.permissions.actions;
   return {
     ...none,
-    editDraft: owner && antrag.status === "entwurf",
-    withdraw: owner && antrag.status === "beim_al",
-    saveK: alHere && antrag.status === "beim_al",
-    signAl: alHere && antrag.status === "beim_al",
-    reroute: alHere && antrag.status === "beim_al",
-    signSsl: sys === "ssl" && antrag.status === "beim_ssl",
-    approve: sys === "sl" && antrag.status === "beim_sl",
-    reject: sys === "sl" && antrag.status === "beim_sl",
-    rollbackSl: sys === "sl" && antrag.status === "genehmigt",
-    rollbackSsl: sys === "ssl" && antrag.status === "rueck_ssl",
-    rollbackAl: alHere && antrag.status === "rueck_al",
-    signSek: sys === "sekretariat" && (antrag.status === "genehmigt" || antrag.status === "abgelehnt"),
-    kenntnis: alHere && antrag.status === "abgelehnt" && !antrag.alKenntnis,
+    editDraft: inViewScope && enabled.editDraft && owner && antrag.status === "entwurf",
+    withdraw: inViewScope && enabled.withdraw && owner && antrag.status === "beim_al",
+    saveK: inWorkflowScope && enabled.saveK && antrag.status === "beim_al",
+    signAl: inWorkflowScope && enabled.signAl && antrag.status === "beim_al",
+    reroute: inWorkflowScope && enabled.reroute && antrag.status === "beim_al",
+    signSsl: inWorkflowScope && enabled.signSsl && antrag.status === "beim_ssl",
+    approve: inWorkflowScope && enabled.approve && antrag.status === "beim_sl",
+    reject: inWorkflowScope && enabled.reject && antrag.status === "beim_sl",
+    rollbackSl: inWorkflowScope && enabled.rollbackSl && antrag.status === "genehmigt",
+    rollbackSsl: inWorkflowScope && enabled.rollbackSsl && antrag.status === "rueck_ssl",
+    rollbackAl: inWorkflowScope && enabled.rollbackAl && antrag.status === "rueck_al",
+    signSek:
+      inWorkflowScope &&
+      enabled.signSek &&
+      (antrag.status === "genehmigt" || antrag.status === "abgelehnt"),
+    kenntnis: inWorkflowScope && enabled.kenntnis && antrag.status === "abgelehnt" && !antrag.alKenntnis,
   };
 }
 
 export function needsAction(user: Benutzer, role: Rolle, antrag: Antrag): boolean {
   const caps = capabilities(user, role, antrag);
   return (
+    caps.saveK ||
     caps.signAl ||
+    caps.reroute ||
     caps.signSsl ||
     caps.approve ||
-    caps.signSek ||
+    caps.reject ||
+    caps.rollbackSl ||
     caps.rollbackSsl ||
     caps.rollbackAl ||
+    caps.signSek ||
     caps.kenntnis
   );
 }
 
 export function canView(user: Benutzer, role: Rolle, antrag: Antrag): boolean {
+  const scope = role.permissions.viewScope;
+  if (scope === "none") return false;
   if (antrag.erstellerId === user.id) return true;
-  const sys = role.systemRole;
-  if (sys === "ssl" || sys === "sl") return antrag.status !== "entwurf";
-  if (sys === "al") return antrag.status !== "entwurf" && user.abteilungId === antrag.abteilungId;
-  if (sys === "sekretariat") {
-    return [
-      "genehmigt",
-      "abgelehnt",
-      "abgeschlossen",
-      "archiviert",
-      "zurueckgezogen",
-      "rueck_ssl",
-      "rueck_al",
-    ].includes(antrag.status);
-  }
+  if (antrag.status === "entwurf") return false;
+  if (scope === "all") return true;
+  if (scope === "department") return user.abteilungId === antrag.abteilungId;
+  if (scope === "completed") return COMPLETED_SCOPE_STATUSES.includes(antrag.status);
   return false;
 }
 
@@ -387,25 +535,11 @@ export function antraegeFor(
   antraege: Antrag[],
   scope: "open" | "all" | "own",
 ): Antrag[] {
-  const sys = role.systemRole;
   return antraege
     .filter((antrag) => {
-      if (scope === "own") return antrag.erstellerId === user.id && antrag.status !== "entwurf";
-      if (antrag.status === "entwurf") return false;
-      if (sys === "lehrer" || sys === null) return antrag.erstellerId === user.id;
-      if (sys === "al") {
-        if (antrag.abteilungId !== user.abteilungId) return false;
-        return scope === "all" ? true : needsAction(user, role, antrag);
-      }
-      if (sys === "ssl" || sys === "sl") {
-        return scope === "all" ? true : needsAction(user, role, antrag);
-      }
-      if (sys === "sekretariat") {
-        const archived = ["abgeschlossen", "archiviert", "zurueckgezogen"].includes(antrag.status);
-        if (scope === "all") return needsAction(user, role, antrag) || archived || canView(user, role, antrag);
-        return needsAction(user, role, antrag);
-      }
-      return false;
+      if (antrag.status === "entwurf" || !canView(user, role, antrag)) return false;
+      if (scope === "own" || role.permissions.viewScope === "own") return antrag.erstellerId === user.id;
+      return scope === "all" || needsAction(user, role, antrag);
     })
     .sort((a, b) => b.aktualisiertAm.localeCompare(a.aktualisiertAm));
 }
@@ -444,8 +578,8 @@ export function validateForm(antrag: Pick<Antrag, "anlass" | "titel" | "beschrei
   return null;
 }
 
-export function canCreateAntrag(sys: SystemRole | null): boolean {
-  return sys === "lehrer" || sys === "al" || sys === "ssl" || sys === "sl";
+export function canCreateAntrag(role: Rolle): boolean {
+  return role.permissions.createAntrag && role.permissions.pages.drafts;
 }
 
 function antrag(partial: Omit<Antrag, keyof AntragForm | "kFeld" | "alKenntnis" | "erstelltAm" | "aktualisiertAm"> & Partial<Antrag>): Antrag {
@@ -475,36 +609,42 @@ const INITIAL: Persisted = {
       bezeichnung: "Administrator",
       beschreibung: "Verwaltet Benutzer und Rollen. Bearbeitet keine Anträge.",
       systemRole: "admin",
+      permissions: defaultRolePermissions("admin"),
     },
     {
       id: "r-lehrer",
       bezeichnung: "Lehrer",
       beschreibung: "Stellt Anträge, speichert Entwürfe und kann vor der Abzeichnung zurückziehen.",
       systemRole: "lehrer",
+      permissions: defaultRolePermissions("lehrer"),
     },
     {
       id: "r-al",
       bezeichnung: "Abteilungsleiter",
       beschreibung: "Zeichnet Anträge der eigenen Abteilung zweifach ab, setzt Feld K oder leitet um.",
       systemRole: "al",
+      permissions: defaultRolePermissions("al"),
     },
     {
       id: "r-ssl",
       bezeichnung: "Stellvertretende Schulleitung",
       beschreibung: "Zeichnet nach der Abteilungsleitung zweifach ab und kann eine Genehmigung zurücknehmen.",
       systemRole: "ssl",
+      permissions: defaultRolePermissions("ssl"),
     },
     {
       id: "r-sl",
       bezeichnung: "Schulleitung",
       beschreibung: "Genehmigt oder lehnt ab. Kann eine noch nicht abgeschlossene Genehmigung zurücknehmen.",
       systemRole: "sl",
+      permissions: defaultRolePermissions("sl"),
     },
     {
       id: "r-sek",
       bezeichnung: "Sekretariat",
       beschreibung: "Zeichnet jeden Antrag am Ende doppelt ab, auch nach einer Ablehnung.",
       systemRole: "sekretariat",
+      permissions: defaultRolePermissions("sekretariat"),
     },
   ],
   users: [

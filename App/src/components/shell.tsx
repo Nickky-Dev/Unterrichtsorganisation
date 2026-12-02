@@ -40,13 +40,14 @@ const NAV = [
   { to: "/admin/datenbank", label: "Datenbank", icon: Database },
 ] as const;
 
-function allowedNav(sys: Rolle["systemRole"]) {
+function allowedNav(role: Rolle) {
   return NAV.filter((item) => {
-    if (item.to.startsWith("/admin")) return sys === "admin";
-    if (item.to === "/log") return sys === "ssl" || sys === "sl";
-    if (item.to === "/eigene") return sys === "al" || sys === "ssl" || sys === "sl";
-    if (item.to === "/entwuerfe") return sys === "lehrer" || sys === "al" || sys === "ssl" || sys === "sl";
-    if (item.to === "/antraege" || item.to === "/posteingang") return sys !== "admin";
+    if (item.to.startsWith("/admin")) return role.systemRole === "admin";
+    if (item.to === "/posteingang") return role.permissions.pages.inbox;
+    if (item.to === "/antraege") return role.permissions.pages.applications;
+    if (item.to === "/entwuerfe") return role.permissions.pages.drafts;
+    if (item.to === "/eigene") return role.permissions.pages.own;
+    if (item.to === "/log") return role.permissions.pages.logs;
     return false;
   });
 }
@@ -70,7 +71,7 @@ export function Shell({
   const [resetOpen, setResetOpen] = useState(false);
   const unread = nachrichten.filter((item) => item.empfaengerId === user.id && !item.gelesen).length;
   const queue = antraege.filter((item) => needsAction(user, role, item)).length;
-  const items = allowedNav(role.systemRole);
+  const items = allowedNav(role);
   const deptName = user.abteilungId ? ABTEILUNGEN.find((item) => item.id === user.abteilungId)?.kuerzel : null;
 
   async function startDraft() {
@@ -97,7 +98,7 @@ export function Shell({
             {deptName ? ` · ${deptName}` : ""}
           </p>
         </div>
-        {canCreateAntrag(role.systemRole) ? (
+        {canCreateAntrag(role) ? (
           <Button className="mt-3 w-full" onClick={() => setCreateOpen(true)}>
             <Plus className="size-4" />
             Neuer Antrag

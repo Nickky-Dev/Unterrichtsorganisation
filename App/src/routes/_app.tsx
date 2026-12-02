@@ -20,12 +20,12 @@ function AppLayout() {
       void navigate({ to: "/", replace: true });
       return;
     }
-    if (!pathAllowed(pathname, role.systemRole)) {
-      void navigate({ to: homeFor(role.systemRole), replace: true });
+    if (!pathAllowed(pathname, role)) {
+      void navigate({ to: homeFor(role), replace: true });
     }
   }, [ready, user, role, pathname, navigate]);
 
-  if (!ready || !user || !role || !pathAllowed(pathname, role.systemRole)) {
+  if (!ready || !user || !role || !pathAllowed(pathname, role)) {
     return <BootScreen />;
   }
 

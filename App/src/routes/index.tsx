@@ -30,7 +30,7 @@ function LoginPage() {
 
   useEffect(() => {
     if (!ready || !user || !role) return;
-    void navigate({ to: homeFor(role.systemRole), replace: true });
+    void navigate({ to: homeFor(role), replace: true });
   }, [ready, user, role, navigate]);
 
   async function enter(name: string, password: string) {

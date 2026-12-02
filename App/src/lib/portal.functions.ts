@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { AbteilungId, AntragForm, PortalSnap, UserInput } from "@/lib/domain";
+import type { AbteilungId, AntragForm, PortalSnap, RolePermissions, UserInput } from "@/lib/domain";
 
 type Fail = { ok: false; error: string };
 type OkSnap = { ok: true; snap: PortalSnap };
@@ -81,11 +81,15 @@ export const deleteUserPortal = createServerFn({ method: "POST" })
   });
 
 export const saveRolePortal = createServerFn({ method: "POST" })
-  .validator((data: { bezeichnung: string; beschreibung: string; id?: string }) => data)
+  .validator((data: { bezeichnung: string; beschreibung: string; permissions: RolePermissions; id?: string }) => data)
   .handler(async ({ data }) => {
     const api = await import("./portal.server");
     return api.saveRole(
-      { bezeichnung: str(data?.bezeichnung, 80), beschreibung: str(data?.beschreibung, 500) },
+      {
+        bezeichnung: str(data?.bezeichnung, 80),
+        beschreibung: str(data?.beschreibung, 500),
+        permissions: data.permissions,
+      },
       data?.id ? str(data.id, 40) : undefined,
     );
   });

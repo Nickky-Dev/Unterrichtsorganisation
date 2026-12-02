@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { AbteilungId, AntragForm, DbInfo, LoginCard, Persisted, UserInput } from "@/lib/domain";
+import type { AbteilungId, AntragForm, DbInfo, LoginCard, Persisted, RolePermissions, UserInput } from "@/lib/domain";
 import {
   antragAction,
   createEntwurfPortal,
@@ -48,7 +48,7 @@ interface PortalState extends Persisted {
   resetDemo: () => Promise<Result>;
   saveUser: (input: UserInput, id?: string) => Promise<Result>;
   deleteUser: (id: string) => Promise<Result>;
-  saveRole: (input: { bezeichnung: string; beschreibung: string }, id?: string) => Promise<Result>;
+  saveRole: (input: { bezeichnung: string; beschreibung: string; permissions: RolePermissions }, id?: string) => Promise<Result>;
   deleteRole: (id: string) => Promise<Result>;
   createEntwurf: (abteilungId: AbteilungId) => Promise<{ ok: true; id: string } | Err>;
   updateEntwurf: (id: string, patch: AntragForm) => Promise<Result>;

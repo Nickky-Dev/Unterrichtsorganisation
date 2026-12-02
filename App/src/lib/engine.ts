@@ -8,6 +8,8 @@ import {
   type UserInput,
   abteilungOf,
   capabilities,
+  canCreateAntrag,
+  parseRolePermissions,
   fullName,
   validateForm,
 } from "@/lib/domain";
@@ -106,8 +108,11 @@ export function saveUser(s: Persisted, input: UserInput, id?: string): Out<Resul
   if (!email.includes("@")) return done(s, err("Bitte eine gültige E-Mail angeben."));
   const role = s.roles.find((item) => item.id === input.rolleId);
   if (!role) return done(s, err("Bitte eine Rolle wählen."));
-  if (role.systemRole === "al" && !input.abteilungId) {
-    return done(s, err("Ein Abteilungsleiter braucht eine Abteilung."));
+  const departmentRequired =
+    role.systemRole === "al" || role.permissions.viewScope === "department";
+  const hasDepartmentField = departmentRequired || role.systemRole === "lehrer";
+  if (departmentRequired && !input.abteilungId) {
+    return done(s, err("Für diese Rolle muss eine Abteilung ausgewählt werden."));
   }
   const taken = s.users.some((item) => item.benutzername.toLowerCase() === benutzername && item.id !== id);
   if (taken) return done(s, err("Diesen Benutzernamen gibt es schon."));
@@ -134,7 +139,7 @@ export function saveUser(s: Persisted, input: UserInput, id?: string): Out<Resul
       nachname,
       email,
       rolleId: role.id,
-      abteilungId: role.systemRole === "al" || role.systemRole === "lehrer" ? input.abteilungId : null,
+      abteilungId: hasDepartmentField ? input.abteilungId : null,
       demoPasswort: nextPassword ? null : (current.demoPasswort ?? null),
     };
     const entry = makeLog(ctx.user, "Benutzer geändert", `${fullName(next)} (${next.benutzername}) wurde gespeichert.`);
@@ -152,7 +157,7 @@ export function saveUser(s: Persisted, input: UserInput, id?: string): Out<Resul
     nachname,
     email,
     rolleId: role.id,
-    abteilungId: role.systemRole === "al" || role.systemRole === "lehrer" ? input.abteilungId : null,
+    abteilungId: hasDepartmentField ? input.abteilungId : null,
     demoPasswort: null,
   };
   const entry = makeLog(ctx.user, "Benutzer angelegt", `${fullName(next)} (${next.benutzername}) wurde angelegt.`);
@@ -188,29 +193,58 @@ export function deleteUser(s: Persisted, id: string): Out<Result> {
   );
 }
 
-export function saveRole(s: Persisted, input: { bezeichnung: string; beschreibung: string }, id?: string): Out<Result> {
+export function saveRole(
+  s: Persisted,
+  input: { bezeichnung: string; beschreibung: string; permissions: unknown },
+  id?: string,
+): Out<Result> {
   const ctx = actorOf(s);
   if (!ctx || ctx.role.systemRole !== "admin") return done(s, err("Nur die Administration darf Rollen speichern."));
   const bezeichnung = input.bezeichnung.trim();
   const beschreibung = input.beschreibung.trim();
   if (bezeichnung.length < 2) return done(s, err("Bitte eine Bezeichnung angeben."));
+  const existingRole = id ? s.roles.find((item) => item.id === id) : undefined;
+  if (id && !existingRole) return done(s, err("Rolle nicht gefunden."));
+  const permissions = parseRolePermissions(input.permissions);
+  if (!permissions) return done(s, err("Bitte gültige Rollenrechte auswählen."));
+  const lockedAdmin = existingRole?.systemRole === "admin";
+  if (!lockedAdmin && (
+    !permissions.pages.inbox &&
+    !permissions.pages.applications &&
+    !permissions.pages.drafts &&
+    !permissions.pages.own &&
+    !permissions.pages.logs
+  )) {
+    return done(s, err("Mindestens eine Anwendungsseite muss erlaubt sein."));
+  }
+  if (!lockedAdmin && permissions.createAntrag && !permissions.pages.drafts) {
+    return done(s, err("Zum Erstellen von Anträgen muss auch die Entwürfe-Seite erlaubt sein."));
+  }
+  if (!lockedAdmin && permissions.createAntrag && permissions.viewScope === "none") {
+    return done(s, err("Zum Erstellen von Anträgen muss die Rolle auch Anträge sehen dürfen."));
+  }
   const taken = s.roles.some((item) => item.bezeichnung.toLowerCase() === bezeichnung.toLowerCase() && item.id !== id);
   if (taken) return done(s, err("Diese Bezeichnung gibt es schon."));
   if (id) {
-    const current = s.roles.find((item) => item.id === id);
+    const current = existingRole;
     if (!current) return done(s, err("Rolle nicht gefunden."));
-    const next = { ...current, bezeichnung, beschreibung };
+    const next = {
+      ...current,
+      bezeichnung,
+      beschreibung,
+      permissions: current.systemRole === "admin" ? current.permissions : permissions,
+    };
     const entry = makeLog(ctx.user, "Rolle geändert", `Rolle „${bezeichnung}“ wurde gespeichert.`);
     return done(
       { ...s, roles: s.roles.map((item) => (item.id === id ? next : item)), logs: [entry, ...s.logs] },
       ok(),
     );
   }
-  const next: Rolle = { id: nid("r"), bezeichnung, beschreibung, systemRole: null };
+  const next: Rolle = { id: nid("r"), bezeichnung, beschreibung, systemRole: null, permissions };
   const entry = makeLog(
     ctx.user,
     "Rolle angelegt",
-    `Rolle „${bezeichnung}“ wurde angelegt. Sie hat keine eigenen Workflow-Rechte.`,
+    `Rolle „${bezeichnung}“ wurde angelegt.`,
   );
   return done({ ...s, roles: [...s.roles, next], logs: [entry, ...s.logs] }, ok());
 }
@@ -229,8 +263,7 @@ export function deleteRole(s: Persisted, id: string): Out<Result> {
 export function createEntwurf(s: Persisted, abteilungId: AbteilungId): Out<{ ok: true; id: string } | Err> {
   const ctx = actorOf(s);
   if (!ctx) return done(s, err("Nicht angemeldet."));
-  const sys = ctx.role.systemRole;
-  if (sys !== "lehrer" && sys !== "al" && sys !== "ssl" && sys !== "sl") {
+  if (!canCreateAntrag(ctx.role)) {
     return done(s, err("Mit dieser Rolle können Sie keine Anträge stellen."));
   }
   const id = nid("a");

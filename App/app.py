@@ -298,7 +298,13 @@ class LoadingWindow:
             else:
                 self._result("Node-Abhängigkeiten", "pass", "node_modules vorhanden")
 
-            # 4. Datenbank-Check (optional)
+            # 4. Apply additive schema updates to the shared database.
+            if db_url:
+                self.set_status("Aktualisiere Datenbankschema…", 34)
+                if not self._run([NPM, "run", "db:migrate"], "Datenbankmigration", timeout=120):
+                    raise RuntimeError("Die Datenbankmigration ist fehlgeschlagen.")
+
+            # 5. Datenbank-Check (optional)
             self.set_status("Prüfe Datenbank…", 40)
             if db_url:
                 self._check_database(db_url)

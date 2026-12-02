@@ -15,7 +15,8 @@ function AntraegePage() {
   const antraege = usePortal((s) => s.antraege);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"open" | "all">("open");
-  const queueRole = role?.systemRole === "al" || role?.systemRole === "ssl" || role?.systemRole === "sl" || role?.systemRole === "sekretariat";
+  const queueRole =
+    !!role && role.permissions.viewScope !== "own" && role.permissions.viewScope !== "none";
 
   const items = useMemo(() => {
     if (!user || !role) return [];

@@ -59,7 +59,9 @@ function BenutzerPage() {
   }
 
   const role = roles.find((item) => item.id === form.rolleId);
-  const needsDept = role?.systemRole === "al" || role?.systemRole === "lehrer";
+  const departmentRequired =
+    role?.systemRole === "al" || role?.permissions.viewScope === "department";
+  const needsDept = departmentRequired || role?.systemRole === "lehrer";
   const dialogOpen = creating || editing !== null;
 
   async function save() {
@@ -172,7 +174,10 @@ function BenutzerPage() {
             </SelectInput>
           </Field>
           {needsDept ? (
-            <Field label="Abteilung" hint={role?.systemRole === "al" ? "Pflicht für Abteilungsleitung." : "Fachliche Heimat, optional für Lehrkräfte."}>
+            <Field
+              label="Abteilung"
+              hint={departmentRequired ? "Für diese Rolle ist eine Abteilung erforderlich." : "Fachliche Heimat, optional für Lehrkräfte."}
+            >
               <SelectInput
                 value={form.abteilungId ?? ""}
                 onChange={(event) =>
@@ -182,7 +187,7 @@ function BenutzerPage() {
                   })
                 }
               >
-                {role?.systemRole === "lehrer" ? <option value="">Keine</option> : null}
+                <option value="">{departmentRequired ? "Bitte auswählen" : "Keine"}</option>
                 {ABTEILUNGEN.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.kuerzel} · {item.name}

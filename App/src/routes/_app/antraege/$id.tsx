@@ -72,7 +72,16 @@ function AntragPage() {
 
   const caps = capabilities(user, role, antrag);
   const dept = abteilungOf(antrag.abteilungId);
-  const back = antrag.erstellerId === user.id && role.systemRole !== "lehrer" ? "/eigene" : "/antraege";
+  const back =
+    antrag.erstellerId === user.id && role.permissions.pages.own
+      ? "/eigene"
+      : role.permissions.pages.applications
+        ? "/antraege"
+        : role.permissions.pages.inbox
+          ? "/posteingang"
+          : role.permissions.pages.logs
+            ? "/log"
+            : "/entwuerfe";
 
   function run(result: Promise<{ ok: boolean; error?: string }>, success: string) {
     void result.then(
