@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { abteilungOf, fullName, homeFor } from "@/lib/domain";
+import { homeFor } from "@/lib/domain";
 import { usePortal, usePortalReady, useSession } from "@/lib/store";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, TextInput } from "@/components/ui";
@@ -21,7 +21,6 @@ function LoginPage() {
   const ready = usePortalReady();
   const navigate = useNavigate();
   const { user, role } = useSession();
-  const directory = usePortal((s) => s.directory);
   const loadError = usePortal((s) => s.loadError);
   const [benutzername, setBenutzername] = useState("");
   const [passwort, setPasswort] = useState("");
@@ -83,7 +82,7 @@ function LoginPage() {
             </div>
             <h2 className="font-display text-3xl font-semibold text-ink">Anmelden</h2>
             <p className="mt-2 text-sm text-muted">
-              Zugänge liegen in der Datenbank. Nach der Anmeldung als Administration trägst du den Namen deiner Datenbank ein und legst echte Benutzer an.
+              Echte Benutzer melden sich oben mit ihrem persönlichen Benutzernamen und Passwort an. Sie werden aus Sicherheitsgründen nicht öffentlich aufgelistet.
             </p>
             <form
               className="mt-6 space-y-4"
@@ -124,38 +123,11 @@ function LoginPage() {
                 Anmelden
               </Button>
             </form>
-            <div className="mt-8">
-              <p className="text-sm font-semibold text-ink">Demozugänge</p>
-              <p className="mt-1 text-sm text-muted">Zum Ausprobieren. Echte Konten legt die Administration danach in der Datenbank an.</p>
-              {loadError ? (
-                <p className="mt-3 rounded-lg bg-copper-soft px-3 py-2 text-sm text-copper" role="alert">
-                  {loadError}
-                </p>
-              ) : null}
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {directory.map((account) => {
-                  const dept = account.abteilungId ? abteilungOf(account.abteilungId).kuerzel : null;
-                  return (
-                    <button
-                      key={account.benutzername}
-                      type="button"
-                      disabled={!ready}
-                      onClick={() => enter(account.benutzername, account.passwort)}
-                      className="min-h-11 rounded-xl border border-line bg-sheet px-3 py-2 text-left hover:border-pine hover:bg-pine-soft disabled:opacity-50"
-                    >
-                      <span className="block text-xs text-muted">
-                        {account.rolle}
-                        {dept ? ` · ${dept}` : ""}
-                      </span>
-                      <span className="block text-sm font-semibold text-ink">{fullName(account)}</span>
-                      <span className="block font-mono text-xs text-muted">
-                        {account.benutzername} · {account.passwort}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {loadError ? (
+              <p className="mt-4 rounded-lg bg-copper-soft px-3 py-2 text-sm text-copper" role="alert">
+                {loadError}
+              </p>
+            ) : null}
           </div>
         </section>
       </div>

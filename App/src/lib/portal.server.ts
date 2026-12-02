@@ -518,14 +518,14 @@ export function markAllGelesen() {
 export async function saveDatabase(bezeichnung: string, notiz: string): Promise<OkSnap | Fail> {
   const name = bezeichnung.trim().slice(0, 80);
   const note = notiz.trim().slice(0, 280);
-  if (name.length < 2) return fail("Bitte einen Namen für die Datenbank eintragen.");
+  if (name.length < 2) return fail("Bitte einen Anzeigenamen für den Datenbestand eintragen.");
   const userId = currentUserId();
   if (!userId) return fail("Nicht angemeldet.");
   return withDbTransaction(async (sql) => {
     const loaded = await loadLocked(sql, userId);
     const actor = loaded.state.users.find((item) => item.id === userId);
     const role = actor ? loaded.state.roles.find((item) => item.id === actor.rolleId) : undefined;
-    if (role?.systemRole !== "admin") return fail("Nur die Administration trägt die Datenbank ein.");
+    if (role?.systemRole !== "admin") return fail("Nur die Administration darf diese Angaben speichern.");
     await sql`update datenbank_profil set bezeichnung = ${name}, notiz = ${note} where id = 1`;
     return { ok: true as const, snap: present(loaded.state, userId, { bezeichnung: name, notiz: note }) };
   });

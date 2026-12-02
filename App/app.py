@@ -6,7 +6,7 @@
 #   - Python 3.9+
 #   - Node.js + npm im PATH
 #   - Im Projektordner ausführen (dort wo package.json liegt)
-#   - .env mit DATABASE_URL oder DB_HOST/DB_USER/… für PostgreSQL
+#   - .env mit der vollständigen DATABASE_URL für die gemeinsame PostgreSQL-Datenbank
 #   - Für gemeinsame Daten auf mehreren Geräten muss überall dieselbe DATABASE_URL gesetzt sein.
 #
 # Installation der Python-Abhängigkeiten (einmalig):
@@ -44,7 +44,7 @@ URL = f"http://localhost:{PORT}"
 PROJECT_ROOT = Path(__file__).parent.resolve()
 
 def load_env_smart():
-    """Lädt .env robust und baut DATABASE_URL aus DB_* falls nötig."""
+    """Lädt .env und normalisiert die vollständige DATABASE_URL."""
     if load_dotenv is None:
         return
     env_path = PROJECT_ROOT / ".env"
@@ -54,25 +54,8 @@ def load_env_smart():
     # dotenv laden (expandiert ${} automatisch in neueren Versionen)
     load_dotenv(env_path, override=True)
 
-    # Falls DATABASE_URL noch Platzhalter enthält, manuell ersetzen
-    raw_url = os.getenv("DATABASE_URL", "")
-    if "${" in raw_url:
-        for key in ["DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME"]:
-            raw_url = raw_url.replace(f"${{{key}}}", os.getenv(key, ""))
-        os.environ["DATABASE_URL"] = raw_url
-
-    # Falls gar keine DATABASE_URL, aus Einzelwerten bauen
-    if not os.getenv("DATABASE_URL"):
-        host = os.getenv("DB_HOST")
-        user = os.getenv("DB_USER")
-        password = os.getenv("DB_PASSWORD", "")
-        name = os.getenv("DB_NAME")
-        port = os.getenv("DB_PORT", "5432")
-        if host and user and name:
-            os.environ["DATABASE_URL"] = f"postgresql://{user}:{password}@{host}:{port}/{name}"
-
     # Node's pg driver requires reserved characters in URL credentials to be percent-encoded.
-    database_url = os.getenv("DATABASE_URL", "")
+    database_url = os.getenv("DATABASE_URL", "").strip()
     if database_url:
         try:
             parsed = urlsplit(database_url)

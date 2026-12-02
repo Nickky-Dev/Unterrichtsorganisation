@@ -26,14 +26,14 @@ function DatenbankPage() {
       setError(res.error);
       return;
     }
-    toast.success("Datenbank eingetragen.");
+    toast.success("Angaben gespeichert.");
   }
 
   return (
     <div className="max-w-3xl">
       <PageHeader
-        title="Datenbank"
-        lede="Hier trägst du deine Datenbank ein. Benutzer, Rollen und Anträge werden dort gespeichert — nicht nur in diesem Browser."
+        title="Datenbankverbindung"
+        lede="Benutzer, Rollen und Anträge liegen in PostgreSQL. Die Verbindung wird über DATABASE_URL in der .env des App-Servers festgelegt."
       />
       <Panel>
         <div className="flex items-start gap-3">
@@ -41,11 +41,12 @@ function DatenbankPage() {
             <Database className="size-5" />
           </span>
           <div>
-            <p className="font-semibold text-ink">{eigene ? "Eigene Datenbank verbunden" : "Vorschau-Datenbank aktiv"}</p>
+            <p className="font-semibold text-ink">
+              {eigene ? "PostgreSQL-Datenbank verbunden" : "Datenbankverbindung nicht verfügbar"}
+            </p>
             <p className="mt-1 text-sm text-muted">
-              {eigene
-                ? "Die veröffentlichte App schreibt in deine Datenbank. Name und Notiz unten gehören zu diesem Datenbestand."
-                : "Solange die App noch nicht veröffentlicht ist, liegt alles in einer eingebauten Postgres-Datenbank. Nach dem Veröffentlichen wird deine eigene Datenbank automatisch verbunden. Den Namen trägst du hier ein."}
+              Bei eigenen App-Starts auf mehreren Rechnern muss in jeder .env dieselbe vollständige DATABASE_URL stehen.
+              Die Angaben unten sind nur Bezeichnung und Notiz; sie ändern die Verbindung nicht.
             </p>
           </div>
         </div>
@@ -59,9 +60,9 @@ function DatenbankPage() {
         </dl>
       </Panel>
       <Panel className="mt-4">
-        <h2 className="font-display text-2xl font-semibold text-ink">Datenbank eintragen</h2>
+        <h2 className="font-display text-2xl font-semibold text-ink">Datenbestand beschreiben</h2>
         <p className="mt-1 text-sm text-muted">
-          Zum Beispiel der Name deiner Schule. Neue Kollegen legst du danach unter Benutzerverwaltung an — die landen in derselben Datenbank.
+          Diese Bezeichnung wird in der verbundenen Datenbank gespeichert. Für die Verbindung selbst ist ausschließlich DATABASE_URL in der .env maßgeblich.
         </p>
         <form
           className="mt-5 space-y-4"
@@ -70,7 +71,7 @@ function DatenbankPage() {
             void save();
           }}
         >
-          <Field label="Name der Datenbank" hint="Pflicht, zum Beispiel BBZ Musterstadt">
+          <Field label="Anzeigename" hint="Pflicht, zum Beispiel BBZ Musterstadt">
             <TextInput
               value={bezeichnung}
               onChange={(event) => setBezeichnung(event.target.value)}
@@ -93,7 +94,7 @@ function DatenbankPage() {
             </p>
           ) : null}
           <Button type="submit" disabled={pending}>
-            {pending ? "Wird gespeichert …" : "Datenbank eintragen"}
+            {pending ? "Wird gespeichert …" : "Angaben speichern"}
           </Button>
         </form>
       </Panel>
