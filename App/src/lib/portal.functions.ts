@@ -181,3 +181,14 @@ export const saveDatabasePortal = createServerFn({ method: "POST" })
     const api = await import("./portal.server");
     return api.saveDatabase(str(data?.bezeichnung, 80), str(data?.notiz, 280));
   });
+
+export const sendUntisManualTestPortal = createServerFn({ method: "POST" })
+  .validator((data: { recipientUserId: string; subject: string; content: string }) => data)
+  .handler(async ({ data }) => {
+    const api = await import("./portal.server");
+    return api.sendUntisManualTest({
+      recipientUserId: Number(str(data?.recipientUserId, 10)),
+      subject: str(data?.subject, 255),
+      content: str(data?.content, 16_000),
+    });
+  });

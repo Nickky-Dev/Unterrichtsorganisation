@@ -42,3 +42,17 @@ Das Lade-Fenster erscheint, zeigt die Tests und öffnet danach die Seite unter `
 - Ohne erreichbare `DATABASE_URL` startet die Website nicht; es gibt keinen lokalen Datenbank-Fallback.
 - `http://localhost:8080` bezeichnet auf jedem Rechner dessen eigene App-Kopie. Die gemeinsamen Daten kommen nur dann zusammen, wenn alle Kopien dieselbe zentrale PostgreSQL-Datenbank verwenden.
 - Zum Beenden einfach das Fenster schließen – der Server wird mit beendet.
+
+## WebUntis-Test nach Schul-Leitfaden
+
+Die manuelle Testfunktion befindet sich in der Administration unter **Datenbankverbindung**. Sie verwendet das in `UNTIS_USER` angegebene lokale Konto (Standard: `API_User`) und sendet nur nach ausdrücklicher Bestätigung genau eine Nachricht. Als Test-Empfänger sind im Code ausschließlich die IDs `37` und `136` zugelassen. Es werden keine Portal-Benachrichtigungen automatisch weitergeleitet.
+
+Die bekannten Schulwerte aus dem Leitfaden sind bereits als Vorgaben hinterlegt. Bei Bedarf können sie durch Umgebungsvariablen überschrieben werden. Das echte Kontopasswort wird nur lokal in der serverseitigen `.env` abgelegt:
+
+```env
+UNTIS_PASSWORD=
+```
+
+`UNTIS_PASSWORD` muss lokal durch das echte Passwort der Lehrkraft ersetzt werden; es gehört weder in den Quellcode noch in Chats oder Logs. Voreingestellt sind Host `tgbbz1-sb.webuntis.com`, Schule `tgbbz1-sb`, Mandant `2226600`, Benutzer `API_User`, Client `Unterrichtsorganisation-Elias` und Schuljahr-ID `44`. Die Schuljahr-ID gilt laut Leitfaden für 2026/27 und muss beim Schuljahreswechsel überprüft werden. Diese Methode verwendet interne, nicht offiziell dokumentierte WebUntis-Endpunkte; sie kann sich mit WebUntis-Updates ändern. Verwende sie nur mit ausdrücklicher Freigabe und Zustimmung des Testempfängers.
+
+Bei einem Loginfehler erscheinen im Terminal, in dem der App-Server läuft, sichere Diagnosedaten unter `[WebUntis] Authenticate rejected` (HTTP-Status, JSON-RPC-Fehlercode und ob die Felder gesetzt sind). Benutzername, Passwort, Session-ID, JWT und Anfrageinhalt werden nicht protokolliert. Bei `-8504` muss `UNTIS_USER` exakt dem WebUntis-Login entsprechen; `UNTIS_CLIENT` ist nur der Anwendungsname.

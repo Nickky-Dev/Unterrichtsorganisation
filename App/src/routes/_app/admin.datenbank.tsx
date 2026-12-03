@@ -3,7 +3,8 @@ import { Database } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { usePortal } from "@/lib/store";
-import { Button, Field, PageHeader, Panel, TextArea, TextInput } from "@/components/ui";
+import { sendUntisManualTestPortal } from "@/lib/portal.functions";
+import { Button, Field, PageHeader, Panel, SelectInput, TextArea, TextInput } from "@/components/ui";
 
 export const Route = createFileRoute("/_app/admin/datenbank")({
   component: DatenbankPage,
@@ -15,7 +16,36 @@ function DatenbankPage() {
   const [notiz, setNotiz] = useState(db?.notiz ?? "");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [recipientUserId, setRecipientUserId] = useState("");
+  const [subject, setSubject] = useState("Testnachricht Unterrichtsorganisation");
+  const [content, setContent] = useState("Manuell ausgelöste Testnachricht aus der Unterrichtsorganisation.");
+  const [untisError, setUntisError] = useState("");
+  const [untisWarning, setUntisWarning] = useState("");
+  const [untisPending, setUntisPending] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const eigene = db?.quelle === "eigene";
+
+  async function sendTestMessage() {
+    setUntisPending(true);
+    setUntisError("");
+    setUntisWarning("");
+    try {
+      const result = await sendUntisManualTestPortal({
+        data: { recipientUserId, subject, content },
+      });
+      if (!result.ok) {
+        setUntisError(result.error);
+        return;
+      }
+      setConfirmed(false);
+      toast.success(`Untis-Testnachricht an ${result.numberOfRecipients} Empfänger gesendet.`);
+      if (result.logoutWarning) setUntisWarning(result.logoutWarning);
+    } catch {
+      setUntisError("Der Serveraufruf ist fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.");
+    } finally {
+      setUntisPending(false);
+    }
+  }
 
   async function save() {
     setPending(true);
@@ -95,6 +125,69 @@ function DatenbankPage() {
           ) : null}
           <Button type="submit" disabled={pending}>
             {pending ? "Wird gespeichert …" : "Angaben speichern"}
+          </Button>
+        </form>
+      </Panel>
+      <Panel className="mt-4">
+        <h2 className="font-display text-2xl font-semibold text-ink">WebUntis-Test nach Schul-Leitfaden</h2>
+        <p className="mt-1 text-sm text-muted">
+          Dieser manuelle Test verwendet den lokalen API_User und die im Schul-Leitfaden beschriebenen WebUntis-Endpunkte.
+          Er sendet sofort eine echte Nachricht an genau eine Test-ID. Die Endpunkte sind intern und nicht offiziell
+          dokumentiert; sie können sich durch WebUntis-Updates ändern. Es werden keine Portal-Benachrichtigungen automatisch
+          weitergeleitet. Untis kann abhängig von den Empfängereinstellungen Push- oder E-Mail-Benachrichtigungen auslösen.
+        </p>
+        <form
+          className="mt-5 space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void sendTestMessage();
+          }}
+        >
+          <Field label="Test-Empfänger-ID" hint="Laut Schul-Leitfaden zum Testen nur 37 oder 136 verwenden. Vorher Zustimmung prüfen.">
+            <SelectInput value={recipientUserId} onChange={(event) => setRecipientUserId(event.target.value)} required>
+              <option value="">Bitte auswählen</option>
+              <option value="37">37</option>
+              <option value="136">136</option>
+            </SelectInput>
+          </Field>
+          <Field label="Betreff">
+            <TextInput
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+              maxLength={255}
+              required
+            />
+          </Field>
+          <Field label="Nachricht">
+            <TextArea
+              value={content}
+              onChange={(event) => setContent(event.target.value)}
+              maxLength={16_000}
+              rows={4}
+              required
+            />
+          </Field>
+          <label className="flex items-start gap-3 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(event) => setConfirmed(event.target.checked)}
+              className="mt-1 accent-pine"
+            />
+            <span>Ich habe die Zustimmung für diese Testnachricht und die Empfänger-ID geprüft.</span>
+          </label>
+          {untisError ? (
+            <p className="rounded-lg bg-copper-soft px-3 py-2 text-sm text-copper" role="alert">
+              {untisError}
+            </p>
+          ) : null}
+          {untisWarning ? (
+            <p className="rounded-lg bg-copper-soft px-3 py-2 text-sm text-copper" role="status">
+              {untisWarning}
+            </p>
+          ) : null}
+          <Button type="submit" disabled={untisPending || !confirmed}>
+            {untisPending ? "Wird gesendet …" : "Echte Testnachricht senden"}
           </Button>
         </form>
       </Panel>

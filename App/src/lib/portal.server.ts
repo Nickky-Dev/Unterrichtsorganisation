@@ -24,6 +24,7 @@ import {
   parseRolePermissions,
 } from "@/lib/domain";
 import * as engine from "@/lib/engine";
+import { sendUntisMessage, untisConfigFromEnv, type UntisManualMessage } from "@/lib/untis.server";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "uo_session";
@@ -529,4 +530,30 @@ export async function saveDatabase(bezeichnung: string, notiz: string): Promise<
     await sql`update datenbank_profil set bezeichnung = ${name}, notiz = ${note} where id = 1`;
     return { ok: true as const, snap: present(loaded.state, userId, { bezeichnung: name, notiz: note }) };
   });
+}
+
+export async function sendUntisManualTest(
+  message: UntisManualMessage,
+): Promise<Fail | { ok: true; numberOfRecipients: number; logoutWarning?: string }> {
+  const userId = currentUserId();
+  if (!userId) return fail("Nicht angemeldet.");
+
+  const isAdmin = await withDbTransaction(async (sql) => {
+    const rows = await sql<{ system_role: SystemRole | null }>`
+      select r.system_role
+      from benutzer b
+      join rollen r on r.id = b.rolle_id
+      where b.id = ${userId}
+      limit 1
+    `;
+    return rows[0]?.system_role === "admin";
+  });
+  if (!isAdmin) return fail("Nur die Administration darf Untis-Testnachrichten senden.");
+
+  try {
+    const result = await sendUntisMessage(message, untisConfigFromEnv());
+    return { ok: true, ...result };
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Der Untis-Versand ist fehlgeschlagen.");
+  }
 }
