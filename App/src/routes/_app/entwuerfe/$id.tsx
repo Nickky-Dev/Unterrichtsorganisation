@@ -113,6 +113,7 @@ function EntwurfForm({ id, antrag }: { id: string; antrag: Antrag }) {
                   return;
                 }
                 toast.success("Antrag abgeschickt.");
+                if (res.notificationWarning) toast.error(res.notificationWarning);
                 void navigate({ to: "/antraege/$id", params: { id } });
               })();
             }}

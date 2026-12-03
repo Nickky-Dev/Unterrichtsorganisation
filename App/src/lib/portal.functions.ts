@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { AbteilungId, AntragForm, PortalSnap, RolePermissions, UserInput } from "@/lib/domain";
+import type { UntisNotificationSettingsForm } from "@/lib/untis-notifications";
 
 type Fail = { ok: false; error: string };
 type OkSnap = { ok: true; snap: PortalSnap };
@@ -27,6 +28,27 @@ function formOf(value: unknown): AntragForm {
     raum: str(raw.raum, 80),
     stunden: str(raw.stunden, 20),
     partner: str(raw.partner, 160),
+  };
+}
+
+function untisSettingsFormOf(value: unknown): UntisNotificationSettingsForm {
+  const raw = isRecord(value) ? value : {};
+  const recipients = isRecord(raw.recipients) ? raw.recipients : {};
+  const al = isRecord(recipients.al) ? recipients.al : {};
+  return {
+    enabled: raw.enabled === true,
+    tenantId: str(raw.tenantId, 20),
+    schoolYearId: str(raw.schoolYearId, 20),
+    recipients: {
+      secretariat: str(recipients.secretariat, 2000),
+      al: {
+        emt: str(al.emt, 2000),
+        ipt: str(al.ipt, 2000),
+        bbwq: str(al.bbwq, 2000),
+      },
+      ssl: str(recipients.ssl, 2000),
+      sl: str(recipients.sl, 2000),
+    },
   };
 }
 
@@ -191,4 +213,23 @@ export const sendUntisManualTestPortal = createServerFn({ method: "POST" })
       subject: str(data?.subject, 255),
       content: str(data?.content, 16_000),
     });
+  });
+
+export const getUntisNotificationAdminDataPortal = createServerFn({ method: "POST" }).handler(async () => {
+  const api = await import("./portal.server");
+  return api.getUntisNotificationAdminData();
+});
+
+export const saveUntisNotificationSettingsPortal = createServerFn({ method: "POST" })
+  .validator((data: { settings: UntisNotificationSettingsForm }) => data)
+  .handler(async ({ data }) => {
+    const api = await import("./portal.server");
+    return api.saveUntisNotificationSettings(untisSettingsFormOf(data?.settings));
+  });
+
+export const retryUntisNotificationPortal = createServerFn({ method: "POST" })
+  .validator((data: { id: string; confirmNoDelivery: boolean }) => data)
+  .handler(async ({ data }) => {
+    const api = await import("./portal.server");
+    return api.retryUntisNotification(str(data?.id, 80), data?.confirmNoDelivery === true);
   });

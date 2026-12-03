@@ -22,7 +22,7 @@ import type { AppPath } from "@/lib/domain";
 export type { UserInput } from "@/lib/domain";
 
 export type Err = { ok: false; error: string };
-export type Ok = { ok: true };
+export type Ok = { ok: true; notificationWarning?: string };
 export type Result = Ok | Err;
 
 const empty = (): Persisted => ({
@@ -185,7 +185,7 @@ export const usePortal = create<PortalState>()((set, get) => ({
     if (!("ok" in res)) return offline();
     if (!res.ok) return res;
     set(apply(res.snap));
-    return { ok: true };
+    return { ok: true, ...(res.notificationWarning ? { notificationWarning: res.notificationWarning } : {}) };
   },
 
   withdraw: (id, bemerkung) => action({ kind: "withdraw", id, bemerkung }),
@@ -227,7 +227,7 @@ async function action(data: {
   if (!("ok" in res)) return offline();
   if (!res.ok) return res;
   usePortal.setState(apply(res.snap));
-  return { ok: true };
+  return { ok: true, ...(res.notificationWarning ? { notificationWarning: res.notificationWarning } : {}) };
 }
 
 export function usePortalReady(): boolean {

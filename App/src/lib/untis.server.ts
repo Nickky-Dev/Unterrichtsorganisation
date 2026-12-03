@@ -14,12 +14,32 @@ export interface UntisManualMessage {
   content: string;
 }
 
+export interface UntisWorkflowMessage {
+  recipientUserIds: number[];
+  subject: string;
+  content: string;
+}
+
 export interface UntisSendResult {
   numberOfRecipients: number;
   logoutWarning?: string;
 }
 
+export class UntisDeliveryError extends Error {
+  readonly deliveryStatus: "failed" | "unknown";
+
+  constructor(
+    message: string,
+    deliveryStatus: "failed" | "unknown",
+  ) {
+    super(message);
+    this.name = "UntisDeliveryError";
+    this.deliveryStatus = deliveryStatus;
+  }
+}
+
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type TenantSettings = { tenantId: string; schoolYearId: string };
 
 const TEST_RECIPIENT_IDS = new Set([37, 136]);
 const MIN_SEND_INTERVAL_MS = 1_200;
@@ -30,15 +50,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function untisConfigFromEnv(env: Record<string, string | undefined> = process.env): UntisConfig {
+export function untisConfigFromEnv(
+  env: Record<string, string | undefined> = process.env,
+  tenantSettings?: TenantSettings,
+): UntisConfig {
   if (!env.UNTIS_PASSWORD?.trim()) {
     throw new Error("WebUntis ist noch nicht konfiguriert. Es fehlt: UNTIS_PASSWORD.");
   }
 
   const host = (env.UNTIS_HOST?.trim() || "tgbbz1-sb.webuntis.com").toLowerCase();
   const school = env.UNTIS_SCHOOL?.trim() || "tgbbz1-sb";
-  const tenantId = env.UNTIS_TENANT_ID?.trim() || "2226600";
-  const schoolYearId = env.UNTIS_SCHOOL_YEAR_ID?.trim() || "44";
+  const tenantId = tenantSettings?.tenantId.trim() || env.UNTIS_TENANT_ID?.trim() || "2226600";
+  const schoolYearId = tenantSettings?.schoolYearId.trim() || env.UNTIS_SCHOOL_YEAR_ID?.trim() || "44";
   const user = env.UNTIS_USER?.trim() || "API_User";
   if (!/^[a-z0-9.-]+$/.test(host) || !host.endsWith(".webuntis.com")) {
     throw new Error("UNTIS_HOST muss ein WebUntis-Host ohne https:// oder Pfad sein.");
@@ -198,7 +221,7 @@ async function postMessage(
   config: UntisConfig,
   sessionId: string,
   token: string,
-  message: UntisManualMessage,
+  message: UntisWorkflowMessage,
   fetcher: Fetcher,
 ): Promise<number> {
   const request = new FormData();
@@ -210,7 +233,7 @@ async function postMessage(
           subject: message.subject.trim(),
           content: message.content,
           requestConfirmation: false,
-          recipientUserIds: [message.recipientUserId],
+          recipientUserIds: message.recipientUserIds,
           oneDriveAttachments: [],
           forbidReply: true,
         }),
@@ -240,29 +263,45 @@ async function postMessage(
       "Verbindung beim Nachrichtensenden unterbrochen.",
     );
   } catch {
-    throw new Error(
+    throw new UntisDeliveryError(
       "Verbindung beim Senden fehlgeschlagen; Versandstatus unklar. Prüfe WebUntis, bevor du erneut sendest.",
+      "unknown",
     );
   }
 
   if (response.status === 401) {
-    throw new Error("WebUntis hat den Token abgelehnt (HTTP 401).");
+    throw new UntisDeliveryError("WebUntis hat den Token abgelehnt (HTTP 401).", "failed");
   }
   if (response.status === 403) {
-    throw new Error("Der API_User darf vermutlich keine Mitteilungen senden (HTTP 403).");
+    throw new UntisDeliveryError("Der API_User darf vermutlich keine Mitteilungen senden (HTTP 403).", "failed");
   }
   if (response.status !== 200) {
-    throw new Error(
+    throw new UntisDeliveryError(
       `WebUntis-Nachricht fehlgeschlagen (HTTP ${response.status}). Versandstatus vor einem erneuten Versuch prüfen.`,
+      response.status >= 500 ? "unknown" : "failed",
     );
   }
 
-  const body = await readJson(response, "WebUntis-Nachricht");
-  if (typeof body.numberOfRecipients !== "number") {
-    throw new Error("WebUntis meldet keine Empfängerzahl.");
+  let body: Record<string, unknown>;
+  try {
+    body = await readJson(response, "WebUntis-Nachricht");
+  } catch {
+    throw new UntisDeliveryError(
+      "WebUntis hat geantwortet, aber den Versand nicht eindeutig bestätigt. Versandstatus prüfen.",
+      "unknown",
+    );
   }
-  if (body.numberOfRecipients !== 1) {
-    throw new Error(`WebUntis meldet ${body.numberOfRecipients} statt 1 Empfänger.`);
+  if (typeof body.numberOfRecipients !== "number") {
+    throw new UntisDeliveryError(
+      "WebUntis hat geantwortet, aber den Versand nicht eindeutig bestätigt. Versandstatus prüfen.",
+      "unknown",
+    );
+  }
+  if (body.numberOfRecipients !== message.recipientUserIds.length) {
+    throw new UntisDeliveryError(
+      `WebUntis meldet ${body.numberOfRecipients} statt ${message.recipientUserIds.length} Empfänger. Versandstatus prüfen.`,
+      "unknown",
+    );
   }
   return body.numberOfRecipients;
 }
@@ -299,6 +338,28 @@ export async function sendUntisMessage(
   if (!TEST_RECIPIENT_IDS.has(message.recipientUserId)) {
     throw new Error("Zum Testen sind laut Schul-Leitfaden nur die Empfänger-IDs 37 oder 136 erlaubt.");
   }
+  return sendUntisWorkflowMessage(
+    { recipientUserIds: [message.recipientUserId], subject: message.subject, content: message.content },
+    config,
+    fetcher,
+  );
+}
+
+export async function sendUntisWorkflowMessage(
+  message: UntisWorkflowMessage,
+  config: UntisConfig,
+  fetcher: Fetcher = fetch,
+): Promise<UntisSendResult> {
+  const recipientUserIds = [...new Set(message.recipientUserIds)];
+  if (recipientUserIds.length === 0 || recipientUserIds.length > 100) {
+    throw new Error("Für eine Untis-Nachricht müssen 1 bis 100 Empfänger-IDs angegeben sein.");
+  }
+  if (recipientUserIds.some((id) => !Number.isSafeInteger(id) || id < 1)) {
+    throw new Error("Untis-Empfänger-IDs müssen positive Ganzzahlen sein.");
+  }
+  if (recipientUserIds.length !== message.recipientUserIds.length) {
+    throw new Error("Die Empfänger-Liste enthält doppelte Untis-IDs.");
+  }
   const subject = message.subject.trim();
   if (!subject || subject.length > 255) {
     throw new Error("Der Betreff muss zwischen 1 und 255 Zeichen lang sein.");
@@ -317,7 +378,7 @@ export async function sendUntisMessage(
     sessionId = await login(config, fetcher);
     const token = await getToken(config, sessionId, fetcher);
     numberOfRecipients = await withSendRateLimit(() =>
-      postMessage(config, sessionId!, token, { ...message, subject }, fetcher),
+      postMessage(config, sessionId!, token, { ...message, recipientUserIds, subject }, fetcher),
     );
   } catch (error) {
     sendError = error instanceof Error ? error : new Error("WebUntis-Versand fehlgeschlagen.");
@@ -333,7 +394,13 @@ export async function sendUntisMessage(
   }
 
   if (sendError) {
-    if (logoutWarning) throw new Error(`${sendError.message} Zusätzlich ist die WebUntis-Abmeldung fehlgeschlagen.`);
+    if (logoutWarning) {
+      const message = `${sendError.message} Zusätzlich ist die WebUntis-Abmeldung fehlgeschlagen.`;
+      if (sendError instanceof UntisDeliveryError) {
+        throw new UntisDeliveryError(message, sendError.deliveryStatus);
+      }
+      throw new Error(message);
+    }
     throw sendError;
   }
   if (numberOfRecipients === null) {

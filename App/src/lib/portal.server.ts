@@ -24,7 +24,22 @@ import {
   parseRolePermissions,
 } from "@/lib/domain";
 import * as engine from "@/lib/engine";
-import { sendUntisMessage, untisConfigFromEnv, type UntisManualMessage } from "@/lib/untis.server";
+import {
+  buildUntisWorkflowPreview,
+  buildUntisWorkflowNotifications,
+  normalizeUntisRecipientMappings,
+  untisSettingsFromForm,
+  untisSettingsToForm,
+  type UntisNotificationSettings,
+  type UntisNotificationSettingsForm,
+} from "@/lib/untis-notifications";
+import {
+  sendUntisMessage,
+  sendUntisWorkflowMessage,
+  UntisDeliveryError,
+  untisConfigFromEnv,
+  type UntisManualMessage,
+} from "@/lib/untis.server";
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "uo_session";
@@ -32,12 +47,190 @@ const COOKIE = "uo_session";
 export type Snap = PortalSnap;
 
 type Fail = { ok: false; error: string };
-type OkSnap = { ok: true; snap: Snap };
+type OkSnap = { ok: true; snap: Snap; notificationWarning?: string };
 type LoginOk = { ok: true; to: ReturnType<typeof homeFor>; snap: Snap };
 type DraftOk = { ok: true; id: string; snap: Snap };
+type UntisOutboxStatus = "pending" | "sending" | "sent" | "failed" | "unknown";
+type UntisSettingsRow = {
+  tenant_id: string;
+  school_year_id: string;
+  enabled: boolean;
+  recipients: unknown;
+};
+type UntisOutboxRow = {
+  id: string;
+  subject: string;
+  content: string;
+  recipient_ids: unknown;
+  tenant_id: string;
+  school_year_id: string;
+};
+type UntisDeliverySummary = {
+  id: string;
+  createdAt: string;
+  subject: string;
+  status: UntisOutboxStatus;
+  recipientCount: number;
+  error: string | null;
+};
+type UntisPreviewSummary = {
+  id: string;
+  antragId: string;
+  createdAt: string;
+  subject: string;
+  content: string;
+  recipientLabels: string[];
+  recipientUserIds: number[];
+};
 
 function fail(error: string): Fail {
   return { ok: false, error };
+}
+
+async function isCurrentAdmin(sql: Sql, userId: string): Promise<boolean> {
+  const rows = await sql<{ system_role: SystemRole | null }>`
+    select r.system_role
+    from benutzer b
+    join rollen r on r.id = b.rolle_id
+    where b.id = ${userId}
+    limit 1
+  `;
+  return rows[0]?.system_role === "admin";
+}
+
+async function readUntisSettings(sql: Sql): Promise<UntisNotificationSettings> {
+  const rows = await sql<UntisSettingsRow>`
+    select tenant_id, school_year_id, enabled, recipients
+    from untis_notification_settings
+    where id = 1
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Untis-Einstellungen fehlen. Bitte die Datenbankmigration ausführen.");
+  return {
+    tenantId: row.tenant_id,
+    schoolYearId: row.school_year_id,
+    enabled: row.enabled,
+    recipients: normalizeUntisRecipientMappings(row.recipients),
+  };
+}
+
+async function enqueueUntisNotifications(
+  sql: Sql,
+  before: Persisted,
+  after: Persisted,
+  settings: UntisNotificationSettings,
+): Promise<string[]> {
+  const notifications = buildUntisWorkflowNotifications(before, after, settings);
+  const queued: string[] = [];
+  for (const notification of notifications) {
+    const id = crypto.randomUUID();
+    const rows = await sql<{ id: string }>`
+      insert into untis_notification_outbox (
+        id, event_key, antrag_id, subject, content, recipient_ids, tenant_id, school_year_id
+      ) values (
+        ${id}, ${notification.eventKey}, ${notification.antragId}, ${notification.subject},
+        ${notification.content}, ${JSON.stringify(notification.recipientUserIds)}::jsonb,
+        ${settings.tenantId}, ${settings.schoolYearId}
+      )
+      on conflict (event_key) do nothing
+      returning id
+    `;
+    if (rows[0]) queued.push(rows[0].id);
+  }
+  return queued;
+}
+
+async function recordUntisPreview(
+  sql: Sql,
+  before: Persisted,
+  after: Persisted,
+  settings: UntisNotificationSettings,
+): Promise<void> {
+  if (settings.enabled) return;
+  const previews = buildUntisWorkflowPreview(before, after, settings);
+  for (const preview of previews) {
+    await sql`
+      insert into untis_notification_preview_log (
+        id, event_key, antrag_id, subject, content, recipient_labels, recipient_ids,
+        tenant_id, school_year_id
+      ) values (
+        ${crypto.randomUUID()}, ${preview.eventKey}, ${preview.antragId}, ${preview.subject},
+        ${preview.content}, ${JSON.stringify(preview.recipientLabels)}::jsonb,
+        ${JSON.stringify(preview.recipientUserIds)}::jsonb, ${settings.tenantId}, ${settings.schoolYearId}
+      )
+      on conflict (event_key) do nothing
+    `;
+  }
+}
+
+function outboxRecipientIds(value: unknown): number[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Die gespeicherte Untis-Empfängerliste ist ungültig.");
+  }
+  const ids = value.filter(
+    (id): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+  );
+  if (ids.length === 0 || ids.length !== value.length || new Set(ids).size !== ids.length) {
+    throw new Error("Die gespeicherte Untis-Empfängerliste ist ungültig.");
+  }
+  return ids;
+}
+
+async function dispatchUntisNotification(id: string): Promise<string | undefined> {
+  const row = await withDbTransaction(async (sql) => {
+    const rows = await sql<UntisOutboxRow>`
+      update untis_notification_outbox
+      set status = 'sending', updated_at = now()
+      where id = ${id} and status = 'pending'
+      returning id, subject, content, recipient_ids, tenant_id, school_year_id
+    `;
+    return rows[0] ?? null;
+  });
+  if (!row) return undefined;
+
+  try {
+    const recipientUserIds = outboxRecipientIds(row.recipient_ids);
+    const config = untisConfigFromEnv(process.env, {
+      tenantId: row.tenant_id,
+      schoolYearId: row.school_year_id,
+    });
+    await sendUntisWorkflowMessage(
+      { recipientUserIds, subject: row.subject, content: row.content },
+      config,
+    );
+    await withDbTransaction(async (sql) => {
+      await sql`
+        update untis_notification_outbox
+        set status = 'sent', error = null, sent_at = now(), updated_at = now()
+        where id = ${row.id} and status = 'sending'
+      `;
+    });
+    return undefined;
+  } catch (error) {
+    const status: UntisOutboxStatus =
+      error instanceof UntisDeliveryError && error.deliveryStatus === "unknown" ? "unknown" : "failed";
+    const message = error instanceof Error ? error.message : "Untis-Versand fehlgeschlagen.";
+    await withDbTransaction(async (sql) => {
+      await sql`
+        update untis_notification_outbox
+        set status = ${status}, error = ${message}, updated_at = now()
+        where id = ${row.id} and status = 'sending'
+      `;
+    });
+    console.error("[WebUntis] Workflow notification delivery failed", { outboxId: row.id, status });
+    return status === "unknown"
+      ? "Antrag gespeichert; der Untis-Versand ist unklar. Vor einem erneuten Versuch bitte den Posteingang prüfen."
+      : "Antrag gespeichert, aber die Untis-Nachricht wurde nicht versendet. Die Administration kann den Versand prüfen.";
+  }
+}
+
+async function dispatchUntisNotifications(ids: string[]): Promise<string | undefined> {
+  const warnings: string[] = [];
+  for (const id of ids) {
+    const warning = await dispatchUntisNotification(id);
+    if (warning) warnings.push(warning);
+  }
+  return warnings.length > 0 ? [...new Set(warnings)].join(" ") : undefined;
 }
 
 function secret(): string {
@@ -410,15 +603,24 @@ export async function resetDemo(): Promise<OkSnap | Fail> {
 async function mutate(change: (state: Persisted) => engine.Out<engine.Result> | Persisted): Promise<OkSnap | Fail> {
   const userId = currentUserId();
   if (!userId) return fail("Nicht angemeldet.");
-  return withDbTransaction(async (sql) => {
+  const committed = await withDbTransaction(async (sql) => {
     const loaded = await loadLocked(sql, userId);
     const changed = change(loaded.state);
     const next = "result" in changed ? changed.state : changed;
     const result = "result" in changed ? changed.result : ({ ok: true } as const);
-    if (!result.ok) return result;
+    if (!result.ok) return { response: result, outboxIds: [] };
     await writeState(sql, next);
-    return { ok: true as const, snap: present(next, userId, loaded.profil) };
+    const settings = await readUntisSettings(sql);
+    await recordUntisPreview(sql, loaded.state, next, settings);
+    const outboxIds = await enqueueUntisNotifications(sql, loaded.state, next, settings);
+    return {
+      response: { ok: true as const, snap: present(next, userId, loaded.profil) },
+      outboxIds,
+    };
   });
+  if (!committed.response.ok) return committed.response;
+  const notificationWarning = await dispatchUntisNotifications(committed.outboxIds);
+  return { ...committed.response, ...(notificationWarning ? { notificationWarning } : {}) };
 }
 
 export async function saveUser(input: UserInput, id?: string): Promise<OkSnap | Fail> {
@@ -532,26 +734,175 @@ export async function saveDatabase(bezeichnung: string, notiz: string): Promise<
   });
 }
 
+export async function getUntisNotificationAdminData(): Promise<
+  | Fail
+  | {
+      ok: true;
+      settings: UntisNotificationSettingsForm;
+      credentialsConfigured: boolean;
+      deliveries: UntisDeliverySummary[];
+      previews: UntisPreviewSummary[];
+    }
+> {
+  const userId = currentUserId();
+  if (!userId) return fail("Nicht angemeldet.");
+  return withDbTransaction(async (sql) => {
+    if (!(await isCurrentAdmin(sql, userId))) return fail("Nur die Administration darf Untis-Einstellungen ansehen.");
+    await sql`
+      update untis_notification_outbox
+      set status = 'unknown',
+        error = coalesce(error, 'Versandstatus nach Unterbrechung unklar. Untis-Posteingang prüfen.'),
+        updated_at = now()
+      where status = 'sending' and updated_at < now() - interval '2 minutes'
+    `;
+    const settings = await readUntisSettings(sql);
+    const rows = await sql<{
+      id: string;
+      created_at: string;
+      subject: string;
+      status: UntisOutboxStatus;
+      recipient_count: number | string;
+      error: string | null;
+    }>`
+      select id, created_at::text, subject, status,
+        jsonb_array_length(recipient_ids) as recipient_count, error
+      from untis_notification_outbox
+      order by created_at desc
+      limit 30
+    `;
+    const previewRows = await sql<{
+      id: string;
+      antrag_id: string;
+      created_at: string;
+      subject: string;
+      content: string;
+      recipient_labels: unknown;
+      recipient_ids: unknown;
+    }>`
+      select id, antrag_id, created_at::text, subject, content, recipient_labels, recipient_ids
+      from untis_notification_preview_log
+      order by created_at desc
+      limit 50
+    `;
+    return {
+      ok: true as const,
+      settings: untisSettingsToForm(settings),
+      credentialsConfigured: Boolean(process.env.UNTIS_PASSWORD?.trim()),
+      deliveries: rows.map((row) => ({
+        id: row.id,
+        createdAt: row.created_at,
+        subject: row.subject,
+        status: row.status,
+        recipientCount: Number(row.recipient_count),
+        error: row.error,
+      })),
+      previews: previewRows.map((row) => ({
+        id: row.id,
+        antragId: row.antrag_id,
+        createdAt: row.created_at,
+        subject: row.subject,
+        content: row.content,
+        recipientLabels: Array.isArray(row.recipient_labels)
+          ? row.recipient_labels.filter((label): label is string => typeof label === "string")
+          : [],
+        recipientUserIds: Array.isArray(row.recipient_ids)
+          ? row.recipient_ids.filter(
+              (id): id is number => typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+            )
+          : [],
+      })),
+    };
+  });
+}
+
+export async function saveUntisNotificationSettings(
+  form: UntisNotificationSettingsForm,
+): Promise<{ ok: true } | Fail> {
+  let settings: UntisNotificationSettings;
+  try {
+    settings = untisSettingsFromForm(form);
+    if (settings.enabled) {
+      untisConfigFromEnv(process.env, {
+        tenantId: settings.tenantId,
+        schoolYearId: settings.schoolYearId,
+      });
+    }
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : "Die Untis-Einstellungen sind ungültig.");
+  }
+
+  const userId = currentUserId();
+  if (!userId) return fail("Nicht angemeldet.");
+  return withDbTransaction(async (sql) => {
+    if (!(await isCurrentAdmin(sql, userId))) return fail("Nur die Administration darf Untis-Einstellungen ändern.");
+    await sql`
+      update untis_notification_settings
+      set tenant_id = ${settings.tenantId},
+        school_year_id = ${settings.schoolYearId},
+        enabled = ${settings.enabled},
+        recipients = ${JSON.stringify(settings.recipients)}::jsonb,
+        updated_at = now()
+      where id = 1
+    `;
+    return { ok: true as const };
+  });
+}
+
+export async function retryUntisNotification(
+  id: string,
+  confirmNoDelivery: boolean,
+): Promise<{ ok: true; notificationWarning?: string } | Fail> {
+  const userId = currentUserId();
+  if (!userId) return fail("Nicht angemeldet.");
+  const claim = await withDbTransaction(async (sql) => {
+    if (!(await isCurrentAdmin(sql, userId))) {
+      return { ok: false as const, error: "Nur die Administration darf Untis-Nachrichten erneut versuchen." };
+    }
+    const rows = await sql<{ id: string }>`
+      update untis_notification_outbox
+      set status = 'pending', error = null, updated_at = now()
+      where id = ${id}
+        and (status = 'pending' or status = 'failed' or (status = 'unknown' and ${confirmNoDelivery}))
+      returning id
+    `;
+    return rows[0]
+      ? { ok: true as const, id: rows[0].id }
+      : { ok: false as const, error: "Diese Nachricht ist nicht erneut versendbar." };
+  });
+  if (!claim.ok) return fail(claim.error);
+  const notificationWarning = await dispatchUntisNotification(claim.id);
+  if (notificationWarning) return { ok: true, notificationWarning };
+  const rows = await withDbTransaction(async (sql) =>
+    sql<{ status: UntisOutboxStatus }>`
+      select status from untis_notification_outbox where id = ${claim.id}
+    `,
+  );
+  return rows[0]?.status === "sent"
+    ? { ok: true }
+    : {
+        ok: true,
+        notificationWarning: "Der Versand läuft noch oder konnte nicht bestätigt werden. Den Status in der Administration prüfen.",
+      };
+}
+
 export async function sendUntisManualTest(
   message: UntisManualMessage,
 ): Promise<Fail | { ok: true; numberOfRecipients: number; logoutWarning?: string }> {
   const userId = currentUserId();
   if (!userId) return fail("Nicht angemeldet.");
 
-  const isAdmin = await withDbTransaction(async (sql) => {
-    const rows = await sql<{ system_role: SystemRole | null }>`
-      select r.system_role
-      from benutzer b
-      join rollen r on r.id = b.rolle_id
-      where b.id = ${userId}
-      limit 1
-    `;
-    return rows[0]?.system_role === "admin";
+  const settings = await withDbTransaction(async (sql) => {
+    if (!(await isCurrentAdmin(sql, userId))) return null;
+    return readUntisSettings(sql);
   });
-  if (!isAdmin) return fail("Nur die Administration darf Untis-Testnachrichten senden.");
+  if (!settings) return fail("Nur die Administration darf Untis-Testnachrichten senden.");
 
   try {
-    const result = await sendUntisMessage(message, untisConfigFromEnv());
+    const config = untisConfigFromEnv(process.env, {
+      tenantId: settings.tenantId,
+      schoolYearId: settings.schoolYearId,
+    });
+    const result = await sendUntisMessage(message, config);
     return { ok: true, ...result };
   } catch (error) {
     return fail(error instanceof Error ? error.message : "Der Untis-Versand ist fehlgeschlagen.");

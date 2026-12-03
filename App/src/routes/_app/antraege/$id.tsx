@@ -83,12 +83,16 @@ function AntragPage() {
             ? "/log"
             : "/entwuerfe";
 
-  function run(result: Promise<{ ok: boolean; error?: string }>, success: string) {
+  function run(
+    result: Promise<{ ok: boolean; error?: string; notificationWarning?: string }>,
+    success: string,
+  ) {
     void result.then(
       (res) => {
         if (!res.ok) toast.error(res.error ?? "Das hat nicht geklappt.");
         else {
           toast.success(success);
+          if (res.notificationWarning) toast.error(res.notificationWarning);
           setDialog(null);
           setRerouteOpen(false);
         }
